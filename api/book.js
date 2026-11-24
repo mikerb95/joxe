@@ -2,6 +2,9 @@ import { initTables, kvGet, kvGetWithMeta, kvCas, applyCors, clientIp, rateLimit
 // kvGet: reads admin_store (catalog); kvGetWithMeta + kvCas: optimistic append.
 import { blocksFromStore, blockConflict } from "../lib/blocks.js";
 import { notifyStaff } from "../lib/notify.js";
+import "../precios.js";
+
+const P = globalThis.JoxePrecios;
 
 const MAX_APPOINTMENTS = 5000; // hard cap to bound storage / abuse
 const CAS_RETRIES = 6;         // retries for the optimistic append under contention
@@ -104,7 +107,7 @@ export default async function handler(req, res) {
     // Cross-check stylist + service duration against the source of truth
     // (admin_store), so a stale or tampered client can't book a non-existent
     // stylist or send a duration that corrupts later overlap math.
-    const admin = await kvGet("admin_store");
+    const admin = P.settle(await kvGet("admin_store"));
     const employees = admin?.employees || [];
     let stylistId = null;
     if (employees.length) {
@@ -118,6 +121,10 @@ export default async function handler(req, res) {
     if (svc && Number.isFinite(Number(svc.dur))) {
       appt.serviceDur = Number(svc.dur); // authoritative duration wins
     }
+    // Precio que rige el día de la cita (con el ajuste programado, si lo hay).
+    // Queda guardado para que la caja lo proponga al cobrar.
+    const quoted = svc ? P.priceOn(svc, appt.date, admin?.priceUpdate) : null;
+    if (quoted && quoted.price > 0) appt.price = quoted.price;
 
     // Optimistic append: read the store with its version stamp, re-validate the
     // slot, then compare-and-swap. If another booking landed first, retry on the

@@ -1,4 +1,7 @@
 import { initTables, kvGetCached } from "../lib/db.js";
+import "../precios.js";
+
+const P = globalThis.JoxePrecios;
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -36,10 +39,12 @@ export default async function handler(req, res) {
     await initTables();
     // El catálogo es público y se pide en cada carga de página; la config del
     // salón cambia como mucho un par de veces al día.
-    const admin = await kvGetCached("admin_store", 60000);
+    // settle: si la fecha de un ajuste de precios ya llegó, se sirve aplicado
+    // aunque nadie haya abierto el panel todavía.
+    const admin = P.settle(await kvGetCached("admin_store", 60000));
 
-    const services = (admin?.services || DEFAULT_SERVICES)
-      .filter(s => s.active)
+    const active = (admin?.services || DEFAULT_SERVICES).filter(s => s.active);
+    const services = active
       .map(({ id, name, price, dur, note, quote, dayPrices }) => ({
         id, name, price, dur, note,
         ...(quote ? { quote: true } : {}),
@@ -65,7 +70,14 @@ export default async function handler(req, res) {
         .filter(([id, modo]) => /^[a-z0-9-]{1,40}$/.test(id) && ["auto", "on", "off"].includes(modo))
     );
 
-    return res.status(200).json({ services, employees, chairsCount, chairAssignments, themes });
+    // Ajuste de precios que todavía no empieza: el sitio muestra el aviso y
+    // cobra según la fecha de cada cita.
+    const priceUpdate = P.publicUpdate(admin?.priceUpdate, new Set(active.map(s => s.id)));
+
+    return res.status(200).json({
+      services, employees, chairsCount, chairAssignments, themes,
+      ...(priceUpdate ? { priceUpdate } : {}),
+    });
   } catch (err) {
     console.error("[catalog]", err.message);
     return res.status(500).json({ error: err.message });

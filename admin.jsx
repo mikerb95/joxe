@@ -440,6 +440,18 @@ const dayPriceLabels = (s) => Object.entries(s.dayPrices || {})
 const cleanDayPrices = (dp) => Object.fromEntries(
   Object.entries(dp || {}).map(([k, v]) => [k, Number(v)]).filter(([k, v]) => DAY_SHORT[k] && v > 0)
 );
+// Ajuste de precios programado (precios.js, admin.priceUpdate).
+const priceOnDate = (svc, date, upd) =>
+  window.JoxePrecios ? window.JoxePrecios.priceOn(svc, date, upd)
+  : (svc && !svc.quote ? { price: Number(svc.price) || 0, day: null, service: svc } : null);
+// "Desde el 1 de diciembre: $25.000 · Mar $18.000"; null si no cambia o ya rige.
+const upcomingPriceLabel = (svc, upd) => {
+  const P = window.JoxePrecios;
+  if (!P || !P.isPending(upd) || !upd.services?.[svc.id]) return null;
+  const n = P.serviceOn(svc, upd.from, upd);
+  const parts = [fmtServicePrice(n), ...dayPriceLabels(n)];
+  return `Desde el ${P.fechaLarga(upd.from)}${n.name !== svc.name ? ` (${n.name})` : ""}: ${parts.join(" · ")}`;
+};
 const fmtDateShort = (d) => !d ? "—" : new Date(d+"T12:00").toLocaleDateString("es-CO",{day:"numeric",month:"short"});
 const fmtDateMed = (d) => !d ? "—" : new Date(d+"T12:00").toLocaleDateString("es-CO",{weekday:"short",day:"numeric",month:"short"});
 const fmtDateTime = (ts) => !ts ? "—" : new Date(ts).toLocaleTimeString("es-CO",{hour:"numeric",minute:"2-digit",hour12:true});
@@ -1511,7 +1523,7 @@ const AppointmentsView = () => {
     if (alreadyPaid && !confirm("Ya hay un pago registrado para esta cita. ¿Registrar otro igualmente?")) return;
     setPayForm({
       apptId:appt.id, date:appt.date||todayStr(),
-      amount:"", service:appt.service||"", client:appt.name||"",
+      amount:appt.price?String(appt.price):"", service:appt.service||"", client:appt.name||"",
       phone:appt.phone||"", cedula:appt.cedula||"", method:"Efectivo", note:"", addLoyalty:true,
     });
   };
@@ -4072,6 +4084,12 @@ const ServicesView = () => {
                     <div>
                       <div style={{fontSize:15,fontFamily:"'Marcellus',serif"}}>{s.name}</div>
                       {s.note&&!s.quote&&<Mono style={{color:C.muted,fontSize:9}}>{s.note}</Mono>}
+                      {upcomingPriceLabel(s, admin.priceUpdate) && (
+                        <div style={{display:"flex",alignItems:"center",gap:6,marginTop:4,fontSize:11,color:C.gold}}>
+                          <span style={{width:6,height:6,borderRadius:"50%",background:C.gold,flexShrink:0}} />
+                          {upcomingPriceLabel(s, admin.priceUpdate)}
+                        </div>
+                      )}
                     </div>
                     <div style={{textAlign:"right"}}>
                       <div style={{fontSize:s.quote?12:15,fontVariantNumeric:"tabular-nums"}}>
@@ -7464,6 +7482,9 @@ const EmpBookingView = ({emp, onNav}) => {
       confirmedAt: Date.now(),
       bookedBy: "staff",
     };
+    // Precio que rige el día de la cita (con el ajuste programado, si lo hay).
+    const quoted = priceOnDate(selectedSvc, form.date, catalog?.priceUpdate);
+    if (quoted && quoted.price > 0) appt.price = quoted.price;
     // Re-check the overlap against `cur` on every attempt the setAppts retry
     // loop makes (not just once up front): if a 409 lands mid-save because
     // another booking landed first, the retry re-applies this updater on the
@@ -7603,6 +7624,11 @@ const EmpBookingView = ({emp, onNav}) => {
                   {dayPriceLabels(s).length>0 && (
                     <div style={{fontSize:10,color:C.gold,marginTop:2,textAlign:"right"}}>
                       {dayPriceLabels(s).join(" · ")}
+                    </div>
+                  )}
+                  {upcomingPriceLabel(s, catalog?.priceUpdate) && (
+                    <div style={{fontSize:10,color:C.muted,marginTop:6,lineHeight:1.4}}>
+                      {upcomingPriceLabel(s, catalog?.priceUpdate)}
                     </div>
                   )}
                 </button>

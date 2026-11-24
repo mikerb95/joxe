@@ -519,10 +519,51 @@ const dayKeyOf = (date) => ["dom","lun","mar","mie","jue","vie","sab"][new Date(
 const dayPriceLabels = (s) => Object.entries(s.dayPrices || {})
   .filter(([k, v]) => DAY_NAMES[k] && Number(v) > 0)
   .map(([k, v]) => `${DAY_NAMES[k]} ${fmtCOP(v)}`);
-// Precio que aplica a una fecha concreta: el del día si existe, si no el normal.
-const priceForDate = (s, date) => {
-  const special = date && Number(s?.dayPrices?.[dayKeyOf(date)]);
-  return special > 0 ? { price: special, day: DAY_NAMES[dayKeyOf(date)] } : null;
+// Precio que rige el día de la cita: con el ajuste programado si la fecha cae
+// desde que empieza (precios.js) y con el precio del día de la semana si lo
+// hay. null para los de valoración.
+const priceForDate = (s, date, upd) => {
+  if (window.JoxePrecios) return window.JoxePrecios.priceOn(s, date, upd);
+  if (!s || s.quote) return null;
+  const special = date ? Number(s.dayPrices?.[dayKeyOf(date)]) : 0;
+  return special > 0
+    ? { price: special, day: dayKeyOf(date), note: "", service: s }
+    : { price: Number(s.price) || 0, day: null, note: s.note || "", service: s };
+};
+const fmtQuote = (q) => !q ? "Según valoración"
+  : q.day ? `${fmtCOP(q.price)} · precio de ${DAY_NAMES[q.day].toLowerCase()}`
+  : fmtServicePrice(q.service);
+// "Desde el 1 de diciembre: $25.000 · Martes $18.000" para un servicio que
+// cambia con el ajuste programado; null si no cambia o ya rige.
+const upcomingPriceLabel = (s, upd) => {
+  const P = window.JoxePrecios;
+  if (!P || !P.isPending(upd) || !upd.services?.[s.id]) return null;
+  const n = P.serviceOn(s, upd.from, upd);
+  const parts = [fmtServicePrice(n), ...dayPriceLabels(n)];
+  return `Desde el ${P.fechaLarga(upd.from)}${n.name !== s.name ? ` (${n.name})` : ""}: ${parts.join(" · ")}`;
+};
+
+// Aviso de nuevos precios mientras el ajuste no empieza.
+const PriceUpdateNotice = ({ upd, style }) => {
+  const P = window.JoxePrecios;
+  if (!P || !P.isPending(upd) || upd.notice === false) return null;
+  return (
+    <div role="note" style={{
+      display: "flex", gap: 12, alignItems: "flex-start",
+      padding: "14px 18px", background: "rgba(194,158,102,0.1)",
+      border: "1px solid rgba(194,158,102,0.35)", ...style,
+    }}>
+      <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: "#C29E66", marginTop: 6, flexShrink: 0 }} />
+      <div>
+        <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase", color: "#9A7A45", marginBottom: 4 }}>
+          Nuevos precios desde el {P.fechaLarga(upd.from)}
+        </div>
+        <div style={{ fontFamily: "'Outfit', sans-serif", fontSize: 13, lineHeight: 1.55, color: "inherit" }}>
+          {P.noticeText(upd)}
+        </div>
+      </div>
+    </div>
+  );
 };
 
 // Convierte "HH:MM" (24h, formato interno) a "h:MM AM/PM" para mostrar en la UI.
@@ -969,6 +1010,10 @@ const BookingPortal = () => {
       createdAt: Date.now(),
       status: "pending",
     };
+    // Precio del día de la cita. /api/book lo recalcula; este es para cuando
+    // reserva alguien con sesión del equipo (escribe directo en el store).
+    const quoted = priceForDate(services.find(s => s.id === form.serviceId), form.date, catalog.priceUpdate);
+    if (quoted && quoted.price > 0) appt.price = quoted.price;
     setSubmitting(true);
     // Optimistic add + persist. Only confirm the ticket if the server accepted;
     // otherwise revert the local add and show why (slot taken, rate-limited...).
@@ -1067,6 +1112,7 @@ const BookingPortal = () => {
               fontFamily: "'Marcellus', serif", fontSize: 52, fontWeight: 400,
               margin: "20px 0 40px", letterSpacing: "-0.01em", lineHeight: 1.05,
             }}>¿Qué necesitas hoy?</h1>
+            <PriceUpdateNotice upd={catalog.priceUpdate} style={{ marginTop: -20, marginBottom: 24 }} />
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               {services.map(s => {
                 const sel = form.serviceId === s.id;
@@ -1094,6 +1140,16 @@ const BookingPortal = () => {
                         color: sel ? "#C29E66" : "#9A7A45", textAlign: "right",
                       }}>{label}</div>
                     ))}
+                    {(() => {
+                      const next = upcomingPriceLabel(s, catalog.priceUpdate);
+                      return next && (
+                        <div style={{
+                          fontSize: 11, marginTop: 8, paddingTop: 8, lineHeight: 1.45,
+                          borderTop: `1px solid ${sel ? "rgba(245,241,234,0.15)" : "rgba(12,12,12,0.08)"}`,
+                          fontFamily: "'Outfit', sans-serif", opacity: 0.8,
+                        }}>{next}</div>
+                      );
+                    })()}
                   </button>
                 );
               })}
@@ -1400,10 +1456,17 @@ const BookingPortal = () => {
                 {(() => {
                   const svc = services.find(s => s.id === form.serviceId);
                   if (!svc) return null;
-                  const special = priceForDate(svc, form.date);
+                  const upd = catalog.priceUpdate;
+                  const q = priceForDate(svc, form.date, upd);
+                  const nueva = !!(window.JoxePrecios?.isPending(upd) && upd.services?.[svc.id] && form.date >= upd.from);
                   return (
                     <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, marginTop: 10, color: "#C29E66" }}>
-                      {special ? `${fmtCOP(special.price)} · precio de ${special.day.toLowerCase()}` : fmtServicePrice(svc)}
+                      {fmtQuote(q)}
+                      {nueva && (
+                        <div style={{ fontSize: 11, opacity: 0.75, marginTop: 4 }}>
+                          Lista de precios vigente desde el {window.JoxePrecios.fechaLarga(upd.from)}
+                        </div>
+                      )}
                     </div>
                   );
                 })()}
@@ -3777,7 +3840,7 @@ const CheckInAdminView = ({ store, setStore, employee, headerRight }) => {
                   {/* Acciones */}
                   <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-end" }}>
                     {isActive && (
-                      <button onClick={() => { setCheckoutId(appt.id); setPrice(''); setNote(''); setDone(false); }}
+                      <button onClick={() => { setCheckoutId(appt.id); setPrice(appt.price ? String(appt.price) : ''); setNote(''); setDone(false); }}
                         style={{ background: "rgba(102,196,153,0.1)", border: "1px solid rgba(102,196,153,0.35)",
                           color: "#66C499", padding: "8px 16px", cursor: "pointer",
                           fontFamily: "'Outfit', sans-serif", fontSize: 11,
