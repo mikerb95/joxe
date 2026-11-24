@@ -137,7 +137,7 @@
   // Texto del aviso.
   const noticeText = (upd) =>
     (upd?.message || "").trim() ||
-    `Desde el ${fechaLarga(upd?.from)} rigen nuevos precios. Las citas de esa fecha en adelante se cobran con la lista nueva.`;
+    `Las citas del ${fechaLarga(upd?.from)} en adelante se cobran con la lista nueva. Las de antes conservan el precio actual.`;
 
   const api = {
     todayCO, dayKey, fechaLarga, isPending, serviceOn, servicesOn, priceOn,

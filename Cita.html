@@ -175,6 +175,13 @@
     </a>
   </div>
 
+  <section id="ajuste" hidden>
+    <div class="cab mono">Nuevos precios</div>
+    <h2 id="ajuste-titulo"></h2>
+    <p id="ajuste-texto" style="margin:0 0 18px;font-size:14px;line-height:1.6;opacity:0.75"></p>
+    <ul class="lista" id="ajuste-lista"></ul>
+  </section>
+
   <section id="martes" hidden>
     <div class="cab mono">Precio de martes</div>
     <h2 id="martes-titulo">Los martes, <em>tu corte cuesta menos.</em></h2>
@@ -237,6 +244,28 @@
             <span class="valor">${esc(g.horas)}</span>
           </li>`).join("");
         $("horario").hidden = false;
+      }
+
+      // Ajuste de precios programado que todavía no empieza (precios.js).
+      const P = window.JoxePrecios;
+      const upd = cat.priceUpdate;
+      if (P && P.isPending(upd) && upd.notice !== false) {
+        const dias = { lun: "Lun", mar: "Mar", mie: "Mié", jue: "Jue", vie: "Vie", sab: "Sáb", dom: "Dom" };
+        const etiqueta = (s) => s.quote ? "Según valoración" : (s.note ? s.note + " " : "") + precio(s.price);
+        const cambian = (cat.services || []).filter(s => upd.services?.[s.id]).map(s => {
+          const n = P.serviceOn(s, upd.from, upd);
+          const extra = Object.entries(n.dayPrices || {}).filter(([, v]) => v > 0)
+            .map(([k, v]) => `${dias[k] || k} ${precio(v)}`).join(" · ");
+          return `
+            <li>
+              <span class="nombre">${esc(n.name)}${extra ? `<br><small style="opacity:.6">${esc(extra)}</small>` : ""}</span>
+              <span class="valor">${n.price !== s.price && !s.quote ? `<s>${precio(s.price)}</s>` : ""}<span class="nuevo">${esc(etiqueta(n))}</span></span>
+            </li>`;
+        });
+        $("ajuste-titulo").innerHTML = `Desde el <em>${esc(P.fechaLarga(upd.from))}</em>`;
+        $("ajuste-texto").textContent = P.noticeText(upd);
+        $("ajuste-lista").innerHTML = cambian.join("");
+        $("ajuste").hidden = false;
       }
 
       // Precios especiales de martes que el salón carga en el panel (dayPrices.mar).
