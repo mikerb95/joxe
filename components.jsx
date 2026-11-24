@@ -334,8 +334,47 @@ const FALLBACK_SERVICES = [
   { id:"s7",   name:"Asesoría de imagen",                                  price:0,     dur:60,  active:true },
 ];
 
+// Ajuste de precios programado (precios.js). Devuelve la lista nueva de un
+// servicio ("Desde el 1 de diciembre · $25.000 · Martes $18.000") o null si no
+// cambia o ya rige.
+const proximoPrecio = (s, upd) => {
+  const P = window.JoxePrecios;
+  if (!P || !P.isPending(upd) || !upd.services?.[s.id]) return null;
+  const n = P.serviceOn(s, upd.from, upd);
+  return {
+    nombre: n.name !== s.name ? n.name : null,
+    texto: [formatServicePrice(n), ...dayPriceLabels(n)].join(" · "),
+  };
+};
+
+// Aviso de nuevos precios en la sección de servicios.
+const AvisoPrecios = ({ upd }) => {
+  const P = window.JoxePrecios;
+  if (!P || !P.isPending(upd) || upd.notice === false) return null;
+  return (
+    <div role="note" style={{
+      marginTop: 32, maxWidth: 360, padding: "18px 20px",
+      background: "var(--noir)", color: "var(--ivory)",
+      boxShadow: "0 18px 40px -24px rgba(12,12,12,0.6)",
+    }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
+        <span aria-hidden="true" style={{
+          width: 8, height: 8, borderRadius: "50%", background: "var(--bronze)", flexShrink: 0,
+        }} />
+        <Mono style={{ color: "var(--bronze)", fontSize: 10 }}>
+          Nuevos precios · {P.fechaLarga(upd.from)}
+        </Mono>
+      </div>
+      <p style={{ fontFamily: "var(--sans)", fontSize: 14, lineHeight: 1.6, margin: 0, opacity: 0.85 }}>
+        {P.noticeText(upd)}
+      </p>
+    </div>
+  );
+};
+
 const Services = ({ num = "01" }) => {
   const [services, setServices] = React.useState(FALLBACK_SERVICES);
+  const [priceUpdate, setPriceUpdate] = React.useState(null);
   const [activa, setActiva] = React.useState(0);
   const lista = React.useRef(null);
   const apuntando = React.useRef(false);
@@ -343,7 +382,10 @@ const Services = ({ num = "01" }) => {
   React.useEffect(() => {
     fetch("/api/catalog")
       .then(r => r.ok ? r.json() : Promise.reject())
-      .then(data => { if (data.services?.length) setServices(data.services); })
+      .then(data => {
+        if (data.services?.length) setServices(data.services);
+        if (data.priceUpdate) setPriceUpdate(data.priceUpdate);
+      })
       .catch(() => {});
   }, []);
 
@@ -411,6 +453,7 @@ const Services = ({ num = "01" }) => {
             Los precios pueden variar según largo, densidad y estado del cabello.
             Te confirmamos el valor exacto en la consulta.
           </p>
+          <AvisoPrecios upd={priceUpdate} />
           {window.FichaServicio && (
             <FichaServicio servicios={services} activa={activa} hoy={hoy}
               precio={formatServicePrice} dias={dayPriceLabels} />
@@ -455,6 +498,19 @@ const Services = ({ num = "01" }) => {
                         {label}{hoyPrecio && label.startsWith(hoy.nombre) ? " · hoy" : ""}
                       </Mono>
                     ))}
+                    {(() => {
+                      const prox = proximoPrecio(item, priceUpdate);
+                      return prox && (
+                        <div style={{
+                          fontFamily: "var(--sans)", fontSize: 12, lineHeight: 1.45,
+                          marginTop: 10, opacity: 0.7, maxWidth: 240, marginLeft: "auto",
+                        }}>
+                          Desde el {window.JoxePrecios.fechaLarga(priceUpdate.from)}:{" "}
+                          {prox.nombre && <>{prox.nombre}, </>}
+                          <strong style={{ fontWeight: 500 }}>{prox.texto}</strong>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               );
