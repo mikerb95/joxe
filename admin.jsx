@@ -4969,6 +4969,202 @@ const ThemesCard = ({admin,setAdmin}) => {
   );
 };
 
+// Ajuste de precios programado. Guarda en admin.priceUpdate una lista de
+// precios que rige desde una fecha: las citas anteriores conservan el precio
+// vigente y las de esa fecha en adelante toman el nuevo. Cuando la fecha llega,
+// el servidor lo vuelve el precio normal (precios.js → settle).
+const toPriceDraft = (upd) => ({
+  from: upd?.from || "",
+  notice: upd ? upd.notice !== false : true,
+  message: upd?.message || "",
+  services: Object.fromEntries(Object.entries(upd?.services || {}).map(([id,o])=>[id,{
+    name: o.name || "",
+    price: o.price != null ? String(o.price) : "",
+    note: o.note ?? null,
+    dpOn: o.dayPrices !== undefined,
+    dayPrices: Object.fromEntries(Object.entries(o.dayPrices||{}).map(([k,v])=>[k,String(v)])),
+  }])),
+});
+
+const fromPriceDraft = (d) => ({
+  from: d.from, notice: d.notice, message: d.message,
+  services: Object.fromEntries(Object.entries(d.services).map(([id,o])=>{
+    const out = {};
+    if (o.name.trim()) out.name = o.name.trim();
+    if (String(o.price).trim() !== "") out.price = Number(o.price);
+    if (o.note !== null) out.note = o.note;
+    if (o.dpOn) out.dayPrices = cleanDayPrices(o.dayPrices);
+    return [id,out];
+  })),
+});
+
+const PriceUpdateCard = ({admin,setAdmin}) => {
+  const P = window.JoxePrecios;
+  const upd = admin.priceUpdate || null;
+  const services = admin.services || [];
+  const [draft,setDraft] = React.useState(null);
+  const [openId,setOpenId] = React.useState(null);
+  if (!P) return null;
+
+  const today = P.todayCO();
+  const pending = P.isPending(upd, today);
+  const changed = pending ? Object.keys(upd.services||{}).filter(id=>services.some(s=>s.id===id)) : [];
+  const daysLeft = pending
+    ? Math.round((new Date(upd.from+"T12:00Z") - new Date(today+"T12:00Z")) / 86400000) : 0;
+
+  const startEdit = () => { setDraft(toPriceDraft(pending ? upd : null)); setOpenId(null); };
+  const svcDraft = (id) => draft.services[id] || { name:"", price:"", note:null, dpOn:false, dayPrices:{} };
+  const setSvc = (id, patch) => setDraft(d=>({...d, services:{...d.services, [id]:{...svcDraft(id), ...patch}}}));
+
+  const clean = draft ? P.sanitize(fromPriceDraft(draft), services) : null;
+  const dateOk = !!draft && /^\d{4}-\d{2}-\d{2}$/.test(draft.from) && draft.from > today;
+  const canSave = dateOk && clean && Object.keys(clean.services).length > 0;
+
+  const save = () => {
+    if (!canSave) return;
+    setAdmin(a=>({...a, priceUpdate: clean}));
+    setDraft(null);
+  };
+  const remove = () => {
+    if (!confirm("¿Quitar el ajuste de precios programado? Los precios actuales seguirán rigiendo.")) return;
+    setAdmin(a=>({...a, priceUpdate: null}));
+    setDraft(null);
+  };
+  const applyNow = () => {
+    if (!confirm(`¿Aplicar los precios nuevos desde hoy? Las citas ya agendadas conservan el precio con que se reservaron.`)) return;
+    setAdmin(a=>({...a, services: P.applyUpdate(a.services, a.priceUpdate), priceUpdate: null}));
+    setDraft(null);
+  };
+
+  const curLabel = (s) => [fmtServicePrice(s), ...dayPriceLabels(s)].join(" · ");
+
+  return (
+    <Card>
+      <Mono style={{color:C.gold,display:"block",marginBottom:8}}>Ajuste de precios programado</Mono>
+      <div style={{fontSize:12,color:C.muted,marginBottom:16,lineHeight:1.5}}>
+        Carga los precios nuevos con la fecha en que empiezan. Las citas de días anteriores
+        se siguen cobrando con el precio actual y las de esa fecha en adelante con el nuevo.
+        El día que empieza, los precios nuevos quedan como precio normal.
+      </div>
+
+      {!draft && !pending && (
+        <Btn small onClick={startEdit}>Programar ajuste</Btn>
+      )}
+
+      {!draft && pending && (
+        <div style={{display:"flex",flexDirection:"column",gap:12}}>
+          <div style={{display:"flex",alignItems:"center",gap:8,fontSize:13}}>
+            <span style={{width:7,height:7,borderRadius:"50%",background:C.gold,flexShrink:0}} />
+            Rige desde el {P.fechaLarga(upd.from)} {daysLeft===1?"(mañana)":`(en ${daysLeft} días)`}. Cambian {changed.length} servicio{changed.length===1?"":"s"}.
+          </div>
+          <div style={{display:"flex",flexDirection:"column",gap:4}}>
+            {changed.map(id=>{
+              const s = services.find(x=>x.id===id);
+              const n = P.serviceOn(s, upd.from, upd);
+              return (
+                <div key={id} style={{padding:"10px 12px",background:C.s2,border:`1px solid ${C.bdr}`,fontSize:12}}>
+                  <div style={{fontSize:13}}>{s.name}{n.name!==s.name && <span style={{color:C.gold}}> → {n.name}</span>}</div>
+                  <div style={{color:C.muted,marginTop:3}}>
+                    {curLabel(s)} <span style={{color:C.gold}}>→ {curLabel(n)}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div style={{fontSize:12,color:C.muted}}>
+            Aviso en el sitio: {upd.notice!==false ? <span style={{color:C.green}}>visible</span> : "oculto"}.
+          </div>
+          <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+            <Btn small onClick={startEdit}>Editar</Btn>
+            <Btn small variant="ghost" onClick={applyNow}>Aplicar ya</Btn>
+            <Btn small variant="danger" onClick={remove}>Quitar</Btn>
+          </div>
+        </div>
+      )}
+
+      {draft && (
+        <div style={{display:"flex",flexDirection:"column",gap:14}}>
+          <FieldInput label="Rige desde" type="date" value={draft.from} min={today}
+            onChange={e=>setDraft({...draft,from:e.target.value})} />
+          {draft.from && !dateOk && (
+            <div style={{fontSize:12,color:C.red,marginTop:-6}}>La fecha tiene que ser posterior a hoy.</div>
+          )}
+          <label style={{display:"flex",alignItems:"center",gap:8,cursor:"pointer",fontSize:13}}>
+            <input type="checkbox" checked={draft.notice} onChange={e=>setDraft({...draft,notice:e.target.checked})} />
+            Mostrar aviso de nuevos precios en el sitio y en la reserva
+          </label>
+          {draft.notice && (
+            <div style={{display:"flex",flexDirection:"column",gap:6}}>
+              <Mono style={{color:C.muted,fontSize:9}}>Texto del aviso (opcional)</Mono>
+              <textarea value={draft.message} maxLength={240} rows={2}
+                onChange={e=>setDraft({...draft,message:e.target.value})}
+                placeholder={P.noticeText({from:draft.from||"2026-12-01"})}
+                style={{...FIELD_STYLE,resize:"vertical",fontSize:13}} />
+            </div>
+          )}
+
+          <div>
+            <Mono style={{color:C.muted,fontSize:9,display:"block",marginBottom:8}}>
+              Precios nuevos (vacío = no cambia)
+            </Mono>
+            <div style={{display:"flex",flexDirection:"column",gap:4}}>
+              {services.map(s=>{
+                const o = svcDraft(s.id);
+                const open = openId===s.id;
+                const touched = !!clean?.services[s.id];
+                return (
+                  <div key={s.id} style={{background:touched?"rgba(194,158,102,0.08)":C.s2,border:`1px solid ${touched?C.gold+"40":C.bdr}`,opacity:s.active?1:0.6}}>
+                    <div style={{display:"grid",gridTemplateColumns:"1fr 110px 34px",gap:8,alignItems:"center",padding:"8px 10px"}}>
+                      <div style={{minWidth:0}}>
+                        <div style={{fontSize:13,overflow:"hidden",textOverflow:"ellipsis"}}>{s.name}</div>
+                        <div style={{fontSize:11,color:C.muted}}>{curLabel(s)}</div>
+                      </div>
+                      <input type="number" inputMode="numeric" value={o.price} placeholder="Nuevo"
+                        aria-label={`Precio nuevo de ${s.name}`}
+                        disabled={!!s.quote}
+                        onChange={e=>setSvc(s.id,{price:e.target.value})}
+                        style={{...FIELD_STYLE,padding:"8px 10px",fontSize:13}} />
+                      <button onClick={()=>setOpenId(open?null:s.id)} aria-expanded={open}
+                        title="Nombre, nota y precio por día"
+                        style={{background:C.s3,border:`1px solid ${C.bdr}`,color:C.muted,cursor:"pointer",height:34,fontSize:13}}>
+                        {open?"−":"+"}
+                      </button>
+                    </div>
+                    {open && (
+                      <div style={{padding:"4px 10px 12px",display:"flex",flexDirection:"column",gap:10}}>
+                        <FieldInput label="Nombre nuevo (vacío = igual)" value={o.name}
+                          onChange={e=>setSvc(s.id,{name:e.target.value})} placeholder={s.name} />
+                        <FieldInput label={`Nota (hoy: ${s.note||"ninguna"})`} value={o.note ?? (s.note||"")}
+                          onChange={e=>setSvc(s.id,{note:e.target.value})} placeholder="desde" />
+                        <label style={{display:"flex",alignItems:"center",gap:8,cursor:"pointer",fontSize:12}}>
+                          <input type="checkbox" checked={o.dpOn}
+                            onChange={e=>setSvc(s.id,{dpOn:e.target.checked, dayPrices:e.target.checked?Object.fromEntries(Object.entries(s.dayPrices||{}).map(([k,v])=>[k,String(v)])):{}})} />
+                          Cambiar precios por día {dayPriceLabels(s).length>0 && <span style={{color:C.muted}}>(hoy: {dayPriceLabels(s).join(" · ")})</span>}
+                        </label>
+                        {o.dpOn && (
+                          <>
+                            <DayPricesInput value={o.dayPrices} onChange={v=>setSvc(s.id,{dayPrices:v})} />
+                            <div style={{fontSize:11,color:C.muted}}>Deja todos vacíos para quitar la promoción por día.</div>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+            <Btn small onClick={save} disabled={!canSave}>Guardar programación</Btn>
+            <Btn small variant="ghost" onClick={()=>setDraft(null)}>Cancelar</Btn>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+};
+
 const SettingsView = ({ onNav }) => {
   const [admin,setAdmin] = useAdmin();
   const [,setAppts] = useAppts();
@@ -5403,6 +5599,9 @@ const SettingsView = ({ onNav }) => {
             </div>
           </div>
         </Card>
+
+        {/* Precios nuevos que empiezan a regir en una fecha */}
+        <PriceUpdateCard admin={admin} setAdmin={setAdmin} />
 
         {/* Temas de temporada (Halloween, etc.) */}
         <ThemesCard admin={admin} setAdmin={setAdmin} />
