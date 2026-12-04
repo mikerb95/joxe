@@ -236,16 +236,18 @@ const servicioCorto = (s) => {
 
 // Posición de cada silla en el plano. Mitad arriba (mirando a la pared del
 // fondo) y el resto en la pared derecha (mirando a la derecha).
+// Las paredes forman la L invertida pegada arriba y a la derecha del marco;
+// la esquina abierta de abajo a la izquierda la ocupan el estado y el reloj.
 const geometriaPlano = (n) => {
   const arriba = Math.max(1, Math.ceil(n / 2));
   const derecha = Math.max(0, n - arriba);
-  // Ancho mínimo: con una sola silla arriba, la de la derecha no le pisa el rótulo.
-  const paredX = Math.max(120 + (arriba - 1) * 170 + 160, 470);
+  const ancho = Math.max(110 + (arriba - 1) * 180 + 250, 560);
+  const paredX = ancho - 40;
   const pos = [];
-  for (let i = 0; i < arriba; i++) pos.push({ x: 120 + i * 170, y: 300, rot: 0, lado: "abajo" });
-  for (let i = 0; i < derecha; i++) pos.push({ x: paredX - 64, y: 470 + i * 160, rot: 90, lado: "izq" });
-  const alto = (derecha ? 470 + (derecha - 1) * 160 : 300) + 110;
-  return { pos, paredX, ancho: paredX + 40, alto };
+  for (let i = 0; i < arriba; i++) pos.push({ x: 110 + i * 180, y: 110, rot: 0, lado: "abajo" });
+  for (let i = 0; i < derecha; i++) pos.push({ x: paredX - 64, y: 300 + i * 170, rot: 90, lado: "izq" });
+  const alto = Math.max(520, (derecha ? 300 + (derecha - 1) * 170 : 110) + 130);
+  return { pos, paredX, ancho, alto };
 };
 
 const textoSilla = (s) => {
@@ -262,8 +264,8 @@ const Silla = ({ s, p }) => {
   const [l1, l2] = textoSilla(s);
   const C = 2 * Math.PI * 48;
   const apagada = !["ocupado", "libre"].includes(s.estado);
-  const titulo = `SILLA ${s.num}${s.empleado ? " · " + s.empleado.toUpperCase() : ""}`;
-  const lx = p.lado === "izq" ? p.x - 66 : p.x;
+  const titulo = `Silla ${s.num}${s.empleado ? " · " + s.empleado : ""}`;
+  const lx = p.lado === "izq" ? p.x - 76 : p.x;
   const ly = p.lado === "izq" ? p.y - 14 : p.y + 82;
   const ancla = p.lado === "izq" ? "end" : "middle";
   return (
@@ -311,12 +313,11 @@ const PlanoSalon = ({ estado, ahora }) => {
         )}
         <p className="pl-lema">Así está el salón,<br />ahora mismo.</p>
       </div>
-      <svg viewBox={`0 205 ${g.ancho} ${g.alto - 205}`} role="img"
+      <svg className="pl-svg" viewBox={`0 0 ${g.ancho} ${g.alto}`} preserveAspectRatio="xMaxYMin meet" role="img"
         aria-label={sillas.length
           ? "Plano del salón en vivo: " + sillas.map(s => `silla ${s.num}, ${textoSilla(s).join(" ")}`).join("; ")
           : "Plano del salón con sus sillas"}>
-        <path className="pl-abierta" d={`M40 230V${g.alto - 20}H${g.paredX}`} />
-        <path className="pl-pared" d={`M40 230H${g.paredX}V${g.alto - 20}`} />
+        <path className="pl-pared" d={`M20 40H${g.paredX}V${g.alto - 20}`} />
         {sillas.map((s, i) => <Silla key={s.num} s={s} p={g.pos[i]} />)}
       </svg>
       <span className="pl-pie izq" aria-hidden="true">Planta del salón</span>
@@ -337,7 +338,7 @@ const AgendaHoy = ({ estado }) => {
   return (
     <div className="agenda">
       <div className="ag-cab">
-        <Mono style={{ fontSize: 10, color: "rgba(245,241,234,0.62)" }}>Agenda de hoy</Mono>
+        <span className="ag-tit">Agenda de hoy</span>
         <div className="ag-ley" aria-hidden="true">
           <span><i style={{ background: "var(--bronze)" }} />En curso</span>
           <span><i style={{ background: "rgba(194,158,102,0.45)" }} />Reservado</span>
@@ -347,7 +348,7 @@ const AgendaHoy = ({ estado }) => {
       <div className="ag-cuerpo">
         {estado.sillas.map(s => (
           <div key={s.num} className="ag-fila">
-            <span className="ag-nombre">Silla {s.num}{s.empleado ? ` · ${s.empleado}` : ""}</span>
+            <span className="ag-nombre"><b>{s.empleado}</b><small>Silla {s.num}</small></span>
             <div className="ag-pista">
               {s.turno.s > ini && <div className="ag-fuera" style={{ left: 0, width: pos(s.turno.s) }} />}
               {s.turno.e < fin && <div className="ag-fuera" style={{ left: pos(s.turno.e), right: 0 }} />}
