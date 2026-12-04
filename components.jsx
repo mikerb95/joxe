@@ -239,7 +239,8 @@ const servicioCorto = (s) => {
 const geometriaPlano = (n) => {
   const arriba = Math.max(1, Math.ceil(n / 2));
   const derecha = Math.max(0, n - arriba);
-  const paredX = 120 + (arriba - 1) * 170 + 160;
+  // Ancho mínimo: con una sola silla arriba, la de la derecha no le pisa el rótulo.
+  const paredX = Math.max(120 + (arriba - 1) * 170 + 160, 470);
   const pos = [];
   for (let i = 0; i < arriba; i++) pos.push({ x: 120 + i * 170, y: 300, rot: 0, lado: "abajo" });
   for (let i = 0; i < derecha; i++) pos.push({ x: paredX - 64, y: 470 + i * 160, rot: 90, lado: "izq" });
@@ -253,9 +254,7 @@ const textoSilla = (s) => {
     case "ocupado": return [servicioCorto(s.servicio) || "En servicio", `Termina ${enCuanto(s.termina - S.bogota().min)}`];
     case "libre": return ["Libre ahora", `hasta las ${S.hora(s.hasta)}`];
     case "no-disponible": return ["No disponible", `hasta las ${S.hora(s.termina)}`];
-    case "fuera": return ["Fuera de turno", S.bogota().min < s.turno.s ? `entra a las ${S.hora(s.turno.s)}` : ""];
-    case "descansa": return ["Descansa hoy", ""];
-    default: return ["Sin barbero asignado", ""];
+    default: return ["Fuera de turno", S.bogota().min < s.turno.s ? `entra a las ${S.hora(s.turno.s)}` : ""];
   }
 };
 
@@ -350,18 +349,12 @@ const AgendaHoy = ({ estado }) => {
           <div key={s.num} className="ag-fila">
             <span className="ag-nombre">Silla {s.num}{s.empleado ? ` · ${s.empleado}` : ""}</span>
             <div className="ag-pista">
-              {s.turno ? (
-                <>
-                  {s.turno.s > ini && <div className="ag-fuera" style={{ left: 0, width: pos(s.turno.s) }} />}
-                  {s.turno.e < fin && <div className="ag-fuera" style={{ left: pos(s.turno.e), right: 0 }} />}
-                  {s.bloques.map((b, i) => (
-                    <div key={i} className={"ag-b " + (b.tipo === "bloqueo" ? "bloqueo" : b.e <= t ? "pasado" : b.s <= t ? "ahora" : "viene")}
-                      style={{ left: pos(b.s), width: `calc(${pos(b.e)} - ${pos(b.s)})` }} />
-                  ))}
-                </>
-              ) : (
-                <span className="ag-nota">{s.estado === "descansa" ? "Descansa hoy" : "Sin barbero asignado"}</span>
-              )}
+              {s.turno.s > ini && <div className="ag-fuera" style={{ left: 0, width: pos(s.turno.s) }} />}
+              {s.turno.e < fin && <div className="ag-fuera" style={{ left: pos(s.turno.e), right: 0 }} />}
+              {s.bloques.map((b, i) => (
+                <div key={i} className={"ag-b " + (b.tipo === "bloqueo" ? "bloqueo" : b.e <= t ? "pasado" : b.s <= t ? "ahora" : "viene")}
+                  style={{ left: pos(b.s), width: `calc(${pos(b.e)} - ${pos(b.s)})` }} />
+              ))}
             </div>
           </div>
         ))}

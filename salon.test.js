@@ -21,12 +21,11 @@ const catalog = {
 const cita = (time, dur, stylist = "Joxe", extra = {}) =>
   ({ id: time + stylist, date: "2026-12-04", time, serviceDur: dur, stylist, service: "Corte dama", status: "scheduled", ...extra });
 
-test("silla sin empleado activo y empleado que descansa hoy", () => {
+test("solo salen las sillas en servicio: ni sin barbero ni con el barbero descansando", () => {
   const r = S.estadoSalon(catalog, { appointments: [] }, a("15:13"));
-  assert.equal(r.sillas.length, 3);
-  assert.equal(r.sillas[1].estado, "descansa");
-  assert.equal(r.sillas[2].estado, "sin-asignar");
-  assert.equal(r.sillas[2].empleado, null);
+  assert.deepEqual(r.sillas.map(x => x.num), [1]);
+  const todos = S.estadoSalon({ ...catalog, chairAssignments: { 1: "e1", 2: "e1" } }, { appointments: [] }, a("15:13"));
+  assert.equal(todos.sillas.length, 2);
 });
 
 test("una cita en curso ocupa la silla y da el progreso", () => {
@@ -63,7 +62,7 @@ test("un hueco más corto que el mínimo no cuenta como próximo espacio", () =>
 test("un bloqueo de todo el día manda al empleado a descansar", () => {
   const store = { appointments: [], blockRanges: [{ dateStart: "2026-12-04", dateEnd: "2026-12-04", allDay: true, employeeId: "e1" }] };
   const r = S.estadoSalon(catalog, store, a("12:00"));
-  assert.equal(r.sillas[0].estado, "descansa");
+  assert.equal(r.sillas.length, 0);
   assert.equal(r.proximo.tipo, "otro-dia");
 });
 

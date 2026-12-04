@@ -154,7 +154,10 @@
     else if (horario && ahora < horario.s) texto = `Cerrado · abrimos hoy a las ${hora(horario.s)}`;
     else texto = proximo?.tipo === "otro-dia" ? `Cerrado · abrimos ${proximo.dia}` : "Cerrado";
 
-    return { hoy, ahora, abierto, texto, horario, sillas, proximo };
+    // En el hero solo salen las sillas en servicio hoy: sin barbero asignado
+    // o con el barbero descansando no aportan nada.
+    const enServicio = sillas.filter((s) => s.estado !== "sin-asignar" && s.estado !== "descansa");
+    return { hoy, ahora, abierto, texto, horario, sillas: enServicio, proximo };
   };
 
   window.JoxeSalon = { estadoSalon, hora, bogota, MIN_HUECO };
