@@ -190,73 +190,277 @@ const Nav = ({ onReserveClick, scrolled, hasReviews, hasAcademy, hrefPrefix = ""
 // ——————————————————————————————————————————————
 // HERO
 // ——————————————————————————————————————————————
-// La mitad derecha es el croquis de movimiento/piezas.jsx: el corte se
-// dibuja antes de hacerse, que es lo que dice el titular. Las líneas del
-// titular y el rótulo entran solos al cargar (data-mv-carga); el resto de la
-// página entra con el scroll.
-const Hero = ({ onReserveClick }) => (
-  <section id="top" style={{
-    minHeight: "100vh", background: "var(--noir)", color: "var(--ivory)",
-    position: "relative", display: "grid",
-    gridTemplateColumns: "1fr 1fr",
-    alignItems: "stretch",
-  }} className="hero-grid">
-    <div style={{
-      padding: "140px 64px 80px",
-      display: "flex", flexDirection: "column", justifyContent: "center",
-      gap: 32,
-    }} className="hero-text" data-mv-carga="0.15">
-      <Rotulo style={{ color: "var(--bronze)" }}>Soacha · San Mateo</Rotulo>
-      <h1 data-mv="lineas" data-mv-carga="0.25" style={{
-        fontFamily: "var(--display)", fontWeight: 400,
-        fontSize: "clamp(48px, 6vw, 92px)", lineHeight: 1.02,
-        letterSpacing: "-0.01em", margin: 0,
-      }}>
-        <L>La imagen</L>
-        <L><em style={{ fontStyle: "italic", color: "var(--bronze)" }}>no se improvisa.</em></L>
-        <L>Se diseña.</L>
-      </h1>
-      <p data-mv="sube" style={{
-        fontFamily: "var(--sans)", fontSize: 17, lineHeight: 1.6,
-        maxWidth: 440, opacity: 0.75, margin: 0,
-      }}>
-        Un espacio donde el corte, el color y la asesoría se trabajan
-        con precisión. Atención personalizada, sin apuros, sin plantillas.
-      </p>
-      <div data-mv="sube" style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
-        <button onClick={onReserveClick} data-mv="iman" style={{
-          background: "var(--bronze)", border: "none", color: "var(--noir)",
-          padding: "18px 32px", fontFamily: "var(--sans)",
-          fontSize: 13, letterSpacing: "0.2em", textTransform: "uppercase",
-          cursor: "pointer", fontWeight: 500,
-        }}>
-          <span className="mv-iman-t">Reservar cita →</span>
-        </button>
-        {/* Sin fotos reales no hay galería, y el enlace no lleva a nada. */}
-        {HAS_GALLERY && (
-          <a href="#galeria" style={{
-            color: "var(--ivory)", fontFamily: "var(--sans)", fontSize: 13,
-            letterSpacing: "0.2em", textTransform: "uppercase",
-            padding: "18px 8px", borderBottom: "1px solid rgba(245,241,234,0.3)",
-            textDecoration: "none",
-          }}>
-            Ver trabajos
-          </a>
+// El salón en vivo: a la derecha el plano con las sillas en L invertida
+// (la primera mitad contra la pared del fondo, el resto contra la de la
+// derecha), arriba el estado y el reloj; abajo, a todo el ancho, la agenda
+// de hoy. Los cálculos viven en salon.js. Las líneas del titular entran
+// solas al cargar (data-mv-carga); el resto de la página entra con el scroll.
+
+// Catálogo y ocupación pública. La ocupación se refresca cada minuto (solo
+// con la pestaña a la vista) y el reloj cada segundo.
+const useSalonVivo = () => {
+  const [datos, setDatos] = React.useState(null);
+  const [ahora, setAhora] = React.useState(() => new Date());
+  React.useEffect(() => {
+    let vivo = true;
+    const json = url => fetch(url).then(r => r.ok ? r.json() : Promise.reject());
+    const cargar = () => Promise.all([json("/api/catalog"), json("/api/store")])
+      .then(([catalog, store]) => { if (vivo) setDatos({ catalog, store }); })
+      .catch(() => {});
+    cargar();
+    const datosT = setInterval(() => { if (!document.hidden) cargar(); }, 60000);
+    const reloj = setInterval(() => setAhora(new Date()), 1000);
+    return () => { vivo = false; clearInterval(datosT); clearInterval(reloj); };
+  }, []);
+  const S = window.JoxeSalon;
+  const estado = React.useMemo(
+    () => (S && datos ? S.estadoSalon(datos.catalog, datos.store, ahora) : null),
+    [datos, ahora]
+  );
+  return { estado, ahora };
+};
+
+// "en 25 min", "en 1 h 20 min"
+const enCuanto = (min) => {
+  const m = Math.max(1, Math.ceil(min));
+  if (m < 60) return `en ${m} min`;
+  const h = Math.floor(m / 60), r = m % 60;
+  return `en ${h} h${r ? ` ${r} min` : ""}`;
+};
+
+// "Corte hombre (con mascarilla…)" -> "Corte hombre"
+const servicioCorto = (s) => {
+  const t = String(s || "").replace(/\s*\(.*$/, "").trim();
+  return t.length > 24 ? t.slice(0, 23) + "…" : t;
+};
+
+// Posición de cada silla en el plano. Mitad arriba (mirando a la pared del
+// fondo) y el resto en la pared derecha (mirando a la derecha).
+const geometriaPlano = (n) => {
+  const arriba = Math.max(1, Math.ceil(n / 2));
+  const derecha = Math.max(0, n - arriba);
+  const paredX = 120 + (arriba - 1) * 170 + 160;
+  const pos = [];
+  for (let i = 0; i < arriba; i++) pos.push({ x: 120 + i * 170, y: 300, rot: 0, lado: "abajo" });
+  for (let i = 0; i < derecha; i++) pos.push({ x: paredX - 64, y: 470 + i * 160, rot: 90, lado: "izq" });
+  const alto = (derecha ? 470 + (derecha - 1) * 160 : 300) + 110;
+  return { pos, paredX, ancho: paredX + 40, alto };
+};
+
+const textoSilla = (s) => {
+  const S = window.JoxeSalon;
+  switch (s.estado) {
+    case "ocupado": return [servicioCorto(s.servicio) || "En servicio", `Termina ${enCuanto(s.termina - S.bogota().min)}`];
+    case "libre": return ["Libre ahora", `hasta las ${S.hora(s.hasta)}`];
+    case "no-disponible": return ["No disponible", `hasta las ${S.hora(s.termina)}`];
+    case "fuera": return ["Fuera de turno", S.bogota().min < s.turno.s ? `entra a las ${S.hora(s.turno.s)}` : ""];
+    case "descansa": return ["Descansa hoy", ""];
+    default: return ["Sin barbero asignado", ""];
+  }
+};
+
+const Silla = ({ s, p }) => {
+  const [l1, l2] = textoSilla(s);
+  const C = 2 * Math.PI * 48;
+  const apagada = !["ocupado", "libre"].includes(s.estado);
+  const titulo = `SILLA ${s.num}${s.empleado ? " · " + s.empleado.toUpperCase() : ""}`;
+  const lx = p.lado === "izq" ? p.x - 66 : p.x;
+  const ly = p.lado === "izq" ? p.y - 14 : p.y + 82;
+  const ancla = p.lado === "izq" ? "end" : "middle";
+  return (
+    <g>
+      <g transform={`translate(${p.x} ${p.y}) rotate(${p.rot})`} className={apagada ? "pl-apagada" : ""}>
+        <line className="pl-espejo" x1="-38" x2="38" y1="-66" y2="-66" />
+        {s.estado === "libre" && <>
+          <circle className="pl-pulso" r="46" />
+          <circle className="pl-libre" r="46" />
+        </>}
+        {s.estado === "ocupado" && <>
+          <circle className="pl-pista" r="48" />
+          <circle className="pl-avance" r="48" transform="rotate(-90)"
+            strokeDasharray={`${(Math.min(1, s.progreso) * C).toFixed(1)} ${C.toFixed(1)}`} />
+        </>}
+        <rect className="pl-asiento" x="-24" y="-40" width="48" height="10" rx="3" />
+        <rect className={"pl-asiento" + (apagada ? " pl-punteado" : "")} x="-26" y="-25" width="52" height="46" rx="12" />
+        <path className="pl-respaldo" d="M-28 26Q0 40 28 26" />
+        {s.estado === "ocupado" && <circle className="pl-cliente" cy="1" r="13" />}
+      </g>
+      <text className="pl-tit" x={lx} y={ly} textAnchor={ancla}>{titulo}</text>
+      <text className="pl-l1" x={lx} y={ly + 21} textAnchor={ancla}>{l1}</text>
+      {l2 && <text className="pl-l2" x={lx} y={ly + 39} textAnchor={ancla}>{l2}</text>}
+    </g>
+  );
+};
+
+const PlanoSalon = ({ estado, ahora }) => {
+  const S = window.JoxeSalon;
+  const reloj = S ? S.hora(S.bogota(ahora).min, true).split(" ") : null;
+  const sillas = estado?.sillas || [];
+  const g = geometriaPlano(sillas.length || 3);
+  return (
+    <div className="plano">
+      {["a", "b", "c", "d"].map(k => <span key={k} className={"pl-esq " + k} aria-hidden="true" />)}
+      <div className="pl-cajetin" data-mv-carga="0.4">
+        <div className="pl-estado" style={{ visibility: estado ? "visible" : "hidden" }}>
+          <span className={"pl-punto" + (estado?.abierto ? " on" : "")} aria-hidden="true" />
+          {estado?.texto || "Cargando"}
+        </div>
+        {reloj && (
+          <div className="pl-reloj" aria-label={`Son las ${reloj.join(" ")}`}>
+            {reloj[0]}<span>{reloj.slice(1).join(" ")}</span>
+          </div>
+        )}
+        <p className="pl-lema">Así está el salón,<br />ahora mismo.</p>
+      </div>
+      <svg viewBox={`0 205 ${g.ancho} ${g.alto - 205}`} role="img"
+        aria-label={sillas.length
+          ? "Plano del salón en vivo: " + sillas.map(s => `silla ${s.num}, ${textoSilla(s).join(" ")}`).join("; ")
+          : "Plano del salón con sus sillas"}>
+        <path className="pl-abierta" d={`M40 230V${g.alto - 20}H${g.paredX}`} />
+        <path className="pl-pared" d={`M40 230H${g.paredX}V${g.alto - 20}`} />
+        {sillas.map((s, i) => <Silla key={s.num} s={s} p={g.pos[i]} />)}
+      </svg>
+      <span className="pl-pie izq" aria-hidden="true">Planta del salón</span>
+      <span className="pl-pie der" aria-hidden="true">En vivo</span>
+    </div>
+  );
+};
+
+// Agenda de hoy: una fila por silla, del primer turno al último. Lo que ya
+// pasó queda apagado, lo que está en curso en bronce y lo que viene a medias.
+const AgendaHoy = ({ estado }) => {
+  if (!estado?.horario) return null;
+  const { s: ini, e: fin } = estado.horario;
+  const pos = m => ((Math.max(ini, Math.min(fin, m)) - ini) / (fin - ini) * 100).toFixed(3) + "%";
+  const horas = [];
+  for (let h = Math.ceil(ini / 60); h <= Math.floor(fin / 60); h++) horas.push(h);
+  const t = estado.ahora;
+  return (
+    <div className="agenda">
+      <div className="ag-cab">
+        <Mono style={{ fontSize: 10, color: "rgba(245,241,234,0.62)" }}>Agenda de hoy</Mono>
+        <div className="ag-ley" aria-hidden="true">
+          <span><i style={{ background: "var(--bronze)" }} />En curso</span>
+          <span><i style={{ background: "rgba(194,158,102,0.45)" }} />Reservado</span>
+          <span><i style={{ background: "rgba(245,241,234,0.08)" }} />Libre</span>
+        </div>
+      </div>
+      <div className="ag-cuerpo">
+        {estado.sillas.map(s => (
+          <div key={s.num} className="ag-fila">
+            <span className="ag-nombre">Silla {s.num}{s.empleado ? ` · ${s.empleado}` : ""}</span>
+            <div className="ag-pista">
+              {s.turno ? (
+                <>
+                  {s.turno.s > ini && <div className="ag-fuera" style={{ left: 0, width: pos(s.turno.s) }} />}
+                  {s.turno.e < fin && <div className="ag-fuera" style={{ left: pos(s.turno.e), right: 0 }} />}
+                  {s.bloques.map((b, i) => (
+                    <div key={i} className={"ag-b " + (b.tipo === "bloqueo" ? "bloqueo" : b.e <= t ? "pasado" : b.s <= t ? "ahora" : "viene")}
+                      style={{ left: pos(b.s), width: `calc(${pos(b.e)} - ${pos(b.s)})` }} />
+                  ))}
+                </>
+              ) : (
+                <span className="ag-nota">{s.estado === "descansa" ? "Descansa hoy" : "Sin barbero asignado"}</span>
+              )}
+            </div>
+          </div>
+        ))}
+        <div className="ag-fila ag-horas" aria-hidden="true">
+          <span className="ag-nombre" />
+          <div className="ag-pista">
+            {horas.map(h => (
+              <span key={h} className={h % 2 ? "impar" : ""} style={{ left: pos(h * 60) }}>{h % 12 === 0 ? 12 : h % 12}</span>
+            ))}
+          </div>
+        </div>
+        {t >= ini && t <= fin && (
+          <div className="ag-aguja" aria-hidden="true">
+            <div style={{ left: pos(t) }} />
+          </div>
         )}
       </div>
+    </div>
+  );
+};
+
+const Hero = ({ onReserveClick }) => {
+  const { estado, ahora } = useSalonVivo();
+  const S = window.JoxeSalon;
+  const p = estado?.proximo;
+  let titulo = null, sub = null, cta = "Reservar cita →";
+  if (p?.tipo === "ahora") {
+    titulo = "Ahora mismo";
+    sub = `Silla ${p.silla} con ${p.empleado}, libre hasta las ${S.hora(p.hasta)}`;
+    cta = "Tomar este espacio →";
+  } else if (p?.tipo === "hoy") {
+    titulo = `Hoy, ${S.hora(p.min, true)}`;
+    sub = `Silla ${p.silla} con ${p.empleado}${estado.abierto ? `, ${enCuanto(p.min - estado.ahora)}` : ""}`;
+    cta = "Apartar ese turno →";
+  } else if (p?.tipo === "otro-dia") {
+    titulo = `${p.dia.charAt(0).toUpperCase()}${p.dia.slice(1)}, ${S.hora(p.min)}`;
+  }
+
+  return (
+    <section id="top" style={{
+      minHeight: "100vh", background: "var(--noir)", color: "var(--ivory)",
+      position: "relative", display: "grid",
+      gridTemplateColumns: "1fr 1fr", gridTemplateRows: "1fr auto",
+      alignItems: "stretch",
+    }} className="hero-grid">
       <div style={{
-        position: "absolute", bottom: 32, left: 64,
-        display: "flex", alignItems: "center", gap: 12,
-      }} className="hero-scroll">
-        <div style={{ width: 40, height: 1, background: "var(--bronze)" }} />
-        <Mono style={{ color: "var(--bronze)", fontSize: 10 }}>Desde 2018</Mono>
+        padding: "128px 64px 32px",
+        display: "flex", flexDirection: "column", justifyContent: "center",
+        gap: 32,
+      }} className="hero-text" data-mv-carga="0.15">
+        <Rotulo style={{ color: "var(--bronze)" }}>Soacha · San Mateo</Rotulo>
+        <h1 data-mv="lineas" data-mv-carga="0.25" style={{
+          fontFamily: "var(--display)", fontWeight: 400,
+          fontSize: "clamp(46px, 5.6vw, 86px)", lineHeight: 1.02,
+          letterSpacing: "-0.01em", margin: 0,
+        }}>
+          <L>La imagen</L>
+          <L><em style={{ fontStyle: "italic", color: "var(--bronze)" }}>no se improvisa.</em></L>
+          <L>Se diseña.</L>
+        </h1>
+        <div data-mv="sube" style={{ display: "flex", flexDirection: "column", gap: 10, minHeight: 168, justifyContent: "flex-end" }}>
+          {titulo && <>
+            <Mono style={{ fontSize: 10, color: "rgba(245,241,234,0.62)" }}>Próximo espacio</Mono>
+            <div style={{
+              fontFamily: "var(--display)", fontSize: "clamp(32px, 3vw, 46px)",
+              lineHeight: 1, color: "var(--bronze)",
+            }}>{titulo}</div>
+            {sub && <p style={{ margin: 0, fontFamily: "var(--sans)", fontSize: 15, opacity: 0.75 }}>{sub}</p>}
+          </>}
+          <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", marginTop: 14 }}>
+            <button onClick={onReserveClick} data-mv="iman" style={{
+              background: "var(--bronze)", border: "none", color: "var(--noir)",
+              padding: "18px 32px", fontFamily: "var(--sans)",
+              fontSize: 13, letterSpacing: "0.2em", textTransform: "uppercase",
+              cursor: "pointer", fontWeight: 500,
+            }}>
+              <span className="mv-iman-t">{cta}</span>
+            </button>
+            {/* Sin fotos reales no hay galería, y el enlace no lleva a nada. */}
+            {HAS_GALLERY && (
+              <a href="#galeria" style={{
+                color: "var(--ivory)", fontFamily: "var(--sans)", fontSize: 13,
+                letterSpacing: "0.2em", textTransform: "uppercase",
+                padding: "18px 8px", borderBottom: "1px solid rgba(245,241,234,0.3)",
+                textDecoration: "none",
+              }}>
+                Ver trabajos
+              </a>
+            )}
+          </div>
+        </div>
       </div>
-    </div>
-    <div style={{ position: "relative" }} className="hero-image">
-      <Croquis />
-    </div>
-  </section>
-);
+      <div style={{ position: "relative" }} className="hero-image">
+        <PlanoSalon estado={estado} ahora={ahora} />
+      </div>
+      <AgendaHoy estado={estado} />
+    </section>
+  );
+};
 
 // ——————————————————————————————————————————————
 // MARQUEE
