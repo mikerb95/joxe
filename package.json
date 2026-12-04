@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "test": "node --test \"movimiento/*.test.js\" precios.test.js"
+    "test": "node --test \"movimiento/*.test.js\" precios.test.js salon.test.js"
   },
   "dependencies": {
     "@libsql/client": "^0.14.0",

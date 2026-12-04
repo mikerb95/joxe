@@ -38,6 +38,17 @@ export default async function handler(req, res) {
         completed: [],
         blockedSlots: stored.blockedSlots || [],
         blockRanges: stored.blockRanges || [],
+        // Quién está en silla ahora (el hero del home lo pinta en vivo): solo
+        // barbero, servicio y hora de inicio, nada del cliente. Va aparte de
+        // "active" porque el portal y el lobby leen esa lista como la cola.
+        live: (stored.active || [])
+          .filter(a => a.status === "in-service" && Number.isFinite(Number(a.startedAt)))
+          .map(a => ({
+            stylist: a.stylist,
+            service: a.service,
+            serviceDur: a.serviceDur,
+            startedAt: Number(a.startedAt),
+          })),
         _v: version,
       });
     }
