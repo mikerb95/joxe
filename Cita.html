@@ -208,6 +208,7 @@
   </footer>
 </main>
 
+<script src="/especiales.js"></script>
 <script src="/horario.js"></script>
 <script src="/precios.js"></script>
 <script>
@@ -242,6 +243,13 @@
           <li class="${g.claves.includes(hoy) ? "hoy" : ""} ${g.cerrado ? "cerrado" : ""}">
             <span class="nombre">${esc(g.dias)}</span>
             <span class="valor">${esc(g.horas)}</span>
+          </li>`).join("");
+        // Días de horario especial (especiales.js) que todavía no pasan.
+        const hoyF = H.ahoraBogota().fecha;
+        $("horario-lista").innerHTML += H.especialesProximos(horario).map(e => `
+          <li class="${e.fecha === hoyF ? "hoy" : ""}">
+            <span class="nombre">${esc(e.texto)}</span>
+            <span class="valor">${esc(e.horas)}</span>
           </li>`).join("");
         $("horario").hidden = false;
       }

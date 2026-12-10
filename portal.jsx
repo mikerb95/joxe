@@ -590,9 +590,25 @@ const CLOSE_TIME_MIN = {
 };
 
 const dayOfWeek = (dateStr) => new Date(dateStr + "T12:00").getDay();
-const isClosedDay = (dateStr) => !BUSINESS_HOURS[dayOfWeek(dateStr)];
-const slotsForDate = (dateStr) => BUSINESS_HOURS[dayOfWeek(dateStr)] || [];
-const closesAtMin  = (dateStr) => CLOSE_TIME_MIN[dayOfWeek(dateStr)] ?? 0;
+// Días con horario especial (especiales.js): turnos de hora en hora desde que
+// abre hasta una hora antes de cerrar, igual que ALL_DAY_SLOTS.
+const specialHours = (dateStr) => window.JoxeEspeciales?.de(dateStr) || null;
+const hourlySlots = (start, end) => {
+  const out = [];
+  for (let m = timeToMin(start); m + 60 <= timeToMin(end); m += 60) {
+    out.push(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
+  }
+  return out;
+};
+const isClosedDay = (dateStr) => !specialHours(dateStr) && !BUSINESS_HOURS[dayOfWeek(dateStr)];
+const slotsForDate = (dateStr) => {
+  const esp = specialHours(dateStr);
+  return esp ? hourlySlots(esp.start, esp.end) : BUSINESS_HOURS[dayOfWeek(dateStr)] || [];
+};
+const closesAtMin  = (dateStr) => {
+  const esp = specialHours(dateStr);
+  return esp ? timeToMin(esp.end) : CLOSE_TIME_MIN[dayOfWeek(dateStr)] ?? 0;
+};
 
 // Maps JS getDay() index to workHours key stored in each employee profile
 const WORK_DAY_KEYS = ["dom","lun","mar","mie","jue","vie","sab"];
@@ -601,7 +617,8 @@ const WORK_DAY_KEYS = ["dom","lun","mar","mie","jue","vie","sab"];
 const empWorksOnSlot = (emp, date, timeStr, dur) => {
   if (!emp?.workHours) return true; // no schedule configured — no restriction
   const dayKey = WORK_DAY_KEYS[new Date(date + "T12:00").getDay()];
-  const day = emp.workHours[dayKey];
+  const normal = emp.workHours[dayKey];
+  const day = window.JoxeEspeciales ? window.JoxeEspeciales.turno(date, normal) : normal;
   if (!day?.active) return false; // employee doesn't work this day
   const startMin = timeToMin(day.start);
   const endMin   = timeToMin(day.end);

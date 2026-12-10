@@ -36,16 +36,18 @@
     return `${h}${mm} ${h24 >= 12 ? "p. m." : "a. m."}`;
   };
 
-  const turnoDe = (emp, dia) => {
-    const t = emp?.workHours?.[dia];
+  // Con `fecha` ("YYYY-MM-DD") respeta los días de horario especial (especiales.js).
+  const turnoDe = (emp, dia, fecha) => {
+    const normal = emp?.workHours?.[dia];
+    const t = fecha && window.JoxeEspeciales ? window.JoxeEspeciales.turno(fecha, normal) : normal;
     return t?.active ? { s: aMin(t.start), e: aMin(t.end) } : null;
   };
 
   // Horario del salón un día: de la primera entrada a la última salida.
-  const horarioDia = (employees, dia) => {
+  const horarioDia = (employees, dia, fecha) => {
     let s = null, e = null;
     for (const emp of employees || []) {
-      const t = turnoDe(emp, dia);
+      const t = turnoDe(emp, dia, fecha);
       if (!t) continue;
       if (s === null || t.s < s) s = t.s;
       if (e === null || t.e > e) e = t.e;
@@ -61,6 +63,13 @@
       timeStart: b.time, timeEnd: null, durMin: 30, employeeId: b.employeeId ?? null,
     })),
   ];
+
+  // "2026-12-22" + 1 -> "2026-12-23" (en UTC para no depender de la zona).
+  const sumarDias = (fecha, k) => {
+    const d = new Date(fecha + "T12:00:00Z");
+    d.setUTCDate(d.getUTCDate() + k);
+    return d.toISOString().slice(0, 10);
+  };
 
   // Todo lo que ocupa a un empleado hoy, ordenado por hora de inicio.
   const bloquesDe = (store, emp, hoy) => {
@@ -101,7 +110,7 @@
     const hoy = bogota(fecha);
     const ahora = hoy.min + hoy.seg / 60;
     const employees = catalog?.employees || [];
-    const horario = horarioDia(employees, hoy.dia);
+    const horario = horarioDia(employees, hoy.dia, hoy.fecha);
     const abierto = !!horario && ahora >= horario.s && ahora < horario.e;
     const n = Math.max(0, Math.min(12, Number(catalog?.chairsCount) || 0));
 
@@ -110,7 +119,7 @@
       const emp = employees.find((e) => e.id === catalog?.chairAssignments?.[num]) || null;
       const base = { num, empleado: emp ? emp.name : null, bloques: [] };
       if (!emp) return { ...base, estado: "sin-asignar" };
-      const turno = turnoDe(emp, hoy.dia);
+      const turno = turnoDe(emp, hoy.dia, hoy.fecha);
       const bloques = bloquesDe(store, emp, hoy);
       const diaLibre = !turno || bloques.some((b) => b.tipo === "bloqueo" && b.s <= turno.s && b.e >= turno.e);
       if (diaLibre) return { ...base, estado: "descansa" };
@@ -142,7 +151,7 @@
       const i = DIAS.indexOf(hoy.dia);
       for (let k = 1; k <= 7; k++) {
         const d = DIAS[(i + k) % 7];
-        const h = horarioDia(employees, d);
+        const h = horarioDia(employees, d, sumarDias(hoy.fecha, k));
         if (!h) continue;
         proximo = { tipo: "otro-dia", dia: k === 1 ? "mañana" : `el ${NOMBRES[d]}`, min: h.s };
         break;

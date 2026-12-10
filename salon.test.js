@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 globalThis.window = globalThis;
+await import("./especiales.js");
 await import("./salon.js");
 const S = window.JoxeSalon;
 
@@ -81,4 +82,22 @@ test("formato de hora", () => {
   assert.equal(S.hora(960), "4 p. m.");
   assert.equal(S.hora(600, true), "10:00 a. m.");
   assert.equal(S.hora(0), "12 a. m.");
+});
+
+test("23, 24, 30 y 31 de diciembre: de 6 a. m. a 10 p. m. para quien trabaja ese día", () => {
+  const dia = (fecha, hhmm) => new Date(`${fecha}T${hhmm}:00-05:00`);
+  const temprano = S.estadoSalon(catalog, { appointments: [] }, dia("2026-12-23", "06:30"));
+  assert.equal(temprano.abierto, true);
+  assert.match(temprano.texto, /hasta las 10 p\. m\./);
+  assert.deepEqual(temprano.horario, { s: 360, e: 1320 });
+  assert.equal(temprano.sillas[0].estado, "libre");
+  const noche = S.estadoSalon(catalog, { appointments: [] }, dia("2026-12-31", "21:30"));
+  assert.equal(noche.abierto, true);
+  // El 22 sigue normal y avisa que el 23 se abre a las 6.
+  const antes = S.estadoSalon(catalog, { appointments: [] }, dia("2026-12-22", "21:30"));
+  assert.equal(antes.abierto, false);
+  assert.deepEqual([antes.proximo.dia, antes.proximo.min], ["mañana", 360]);
+  // El 25 vuelve al horario de siempre.
+  const despues = S.estadoSalon(catalog, { appointments: [] }, dia("2026-12-25", "08:00"));
+  assert.match(despues.texto, /abrimos hoy a las 10 a\. m\./);
 });

@@ -348,13 +348,44 @@ const BUSINESS_HOURS = {
 const CLOSE_TIME_MIN = { 0:21*60, 1:21*60, 2:21*60, 3:21*60, 4:21*60, 5:21*60, 6:21*60 };
 const WORK_DAY_KEYS  = ["dom","lun","mar","mie","jue","vie","sab"];
 const dayOfWeekIdx = (dateStr) => new Date(dateStr+"T12:00").getDay();
-const isClosedDay  = (dateStr) => !BUSINESS_HOURS[dayOfWeekIdx(dateStr)];
-const slotsForDate = (dateStr) => BUSINESS_HOURS[dayOfWeekIdx(dateStr)] || [];
-const closesAtMin  = (dateStr) => CLOSE_TIME_MIN[dayOfWeekIdx(dateStr)] ?? 0;
+// Días con horario especial (especiales.js): turnos de hora en hora desde que
+// abre hasta una hora antes de cerrar, igual que ALL_DAY_SLOTS.
+const specialHours = (dateStr) => window.JoxeEspeciales?.de(dateStr) || null;
+const hourlySlots = (start, end, incluirCierre = false) => {
+  const out = [];
+  const fin = timeToMin(end) - (incluirCierre ? 0 : 60);
+  for (let m = timeToMin(start); m <= fin; m += 60) {
+    out.push(`${String(Math.floor(m/60)).padStart(2,"0")}:${String(m%60).padStart(2,"0")}`);
+  }
+  return out;
+};
+const isClosedDay  = (dateStr) => !specialHours(dateStr) && !BUSINESS_HOURS[dayOfWeekIdx(dateStr)];
+const slotsForDate = (dateStr) => {
+  const esp = specialHours(dateStr);
+  return esp ? hourlySlots(esp.start, esp.end) : BUSINESS_HOURS[dayOfWeekIdx(dateStr)] || [];
+};
+const closesAtMin  = (dateStr) => {
+  const esp = specialHours(dateStr);
+  return esp ? timeToMin(esp.end) : CLOSE_TIME_MIN[dayOfWeekIdx(dateStr)] ?? 0;
+};
+// Filas de la vista diaria de la agenda: las de siempre, o de la apertura al
+// cierre si ese día tiene horario especial.
+const agendaHoursFor = (dateStr) => {
+  const esp = specialHours(dateStr);
+  return esp ? hourlySlots(esp.start, esp.end, true) : AGENDA_HOURS;
+};
+// Filas de las grillas semanales de bloqueo: las de siempre más las de un día
+// con horario especial si cae en esa semana.
+const blockGridTimes = (dates) => {
+  const set = new Set(ALL_DAY_SLOTS);
+  dates.forEach(d => { if (specialHours(d)) slotsForDate(d).forEach(t => set.add(t)); });
+  return [...set].sort((a,b) => timeToMin(a) - timeToMin(b));
+};
 // false if the slot+duration falls outside the employee's configured work hours
 const empWorksOnSlot = (emp, date, timeStr, dur) => {
   if (!emp?.workHours) return true; // no schedule configured — no restriction
-  const day = emp.workHours[WORK_DAY_KEYS[dayOfWeekIdx(date)]];
+  const normal = emp.workHours[WORK_DAY_KEYS[dayOfWeekIdx(date)]];
+  const day = window.JoxeEspeciales ? window.JoxeEspeciales.turno(date, normal) : normal;
   if (!day?.active) return false;
   const s = timeToMin(timeStr), e = s + dur;
   return s >= timeToMin(day.start) && e <= timeToMin(day.end);
@@ -1286,7 +1317,7 @@ const AgendaView = () => {
 
             // Group appointments by time slot
             const byTime = {};
-            AGENDA_HOURS.forEach(t=>{ byTime[t]=[]; });
+            agendaHoursFor(date).forEach(t=>{ byTime[t]=[]; });
             dayAppts.forEach(a=>{ if(byTime[a.time]) byTime[a.time].push(a); else byTime[a.time]=[a]; });
             const toMin = (t)=>{ const [hh,mm]=t.split(":").map(Number); return hh*60+(mm||0); };
             const slots = Object.keys(byTime).sort((a,b)=>toMin(a)-toMin(b));
@@ -2367,8 +2398,7 @@ const BlockSlotsView = () => {
   const [empId,setEmpId] = React.useState("all");
   const [showRangeModal,setShowRangeModal] = React.useState(false);
 
-  const ALL_TIMES = ["10:00","11:00","12:00","13:00","14:00",
-    "15:00","16:00","17:00","18:00","19:00","20:00"];
+  const ALL_TIMES = blockGridTimes(getWeekDates(weekOffset));
 
   const employees = (admin.employees||[]).filter(e=>e.active);
   const weekDates = getWeekDates(weekOffset);
@@ -4573,10 +4603,7 @@ const StylistSettingsView = ({ empId, onNav }) => {
     setTimeout(() => setSaved(false), 2500);
   };
 
-  const ALL_TIMES = [
-    "10:00","11:00","12:00","13:00","14:00",
-    "15:00","16:00","17:00","18:00","19:00","20:00",
-  ];
+  const ALL_TIMES = blockGridTimes(getWeekDates(weekOffset));
   const weekDates    = getWeekDates(weekOffset);
   const todayD       = todayStr();
   const myAllBlocks  = normalizeBlocks(appts).filter(b => b.employeeId === empId);
@@ -6222,7 +6249,7 @@ const EmpAgendaView = ({emp, onNav}) => {
   const dayAppts = viewAppts.filter(a=>a.date===date&&a.computedStatus!=="cancelled");
 
   const byTime = {};
-  AGENDA_HOURS.forEach(t=>{ byTime[t]=[]; });
+  agendaHoursFor(date).forEach(t=>{ byTime[t]=[]; });
   dayAppts.forEach(a=>{ if(byTime[a.time]) byTime[a.time].push(a); else byTime[a.time]=[a]; });
   const toMin = (t)=>{ const [hh,mm]=t.split(":").map(Number); return hh*60+(mm||0); };
   const slots = Object.keys(byTime).sort((a,b)=>toMin(a)-toMin(b));
@@ -6932,8 +6959,7 @@ const EmpAbsencesView = ({emp}) => {
   const [showRangeModal,setShowRangeModal] = React.useState(false);
   const isMobile = useIsMobile();
 
-  const ALL_TIMES = ["10:00","11:00","12:00","13:00","14:00",
-    "15:00","16:00","17:00","18:00","19:00","20:00"];
+  const ALL_TIMES = blockGridTimes(getWeekDates(weekOffset));
 
   const weekDates = getWeekDates(weekOffset);
   const todayD = todayStr();

@@ -25,6 +25,15 @@
         opens: horario[d].start,
         closes: horario[d].end,
       }));
+      // Días con horario especial (especiales.js): Google los muestra en vez
+      // del horario normal esa fecha.
+      for (const e of H.especialesProximos(horario)) {
+        const h = window.JoxeEspeciales.de(e.fecha);
+        horas.push({
+          "@type": "OpeningHoursSpecification",
+          validFrom: e.fecha, validThrough: e.fecha, opens: h.start, closes: h.end,
+        });
+      }
       if (horas.length) ld.openingHoursSpecification = horas;
 
       // Precio más bajo (contando el del martes) y más alto con precio
