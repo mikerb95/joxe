@@ -516,7 +516,8 @@ const fmtServicePrice = (s) =>
 // Precio especial según el día de la cita, ej. { mar: 16000 }.
 const DAY_NAMES = { lun:"Lunes", mar:"Martes", mie:"Miércoles", jue:"Jueves", vie:"Viernes", sab:"Sábado", dom:"Domingo" };
 const dayKeyOf = (date) => ["dom","lun","mar","mie","jue","vie","sab"][new Date(date + "T12:00").getDay()];
-const dayPriceLabels = (s) => Object.entries(s.dayPrices || {})
+// Sin los que están en pausa hoy (precios.js, ej. martes de diciembre).
+const dayPriceLabels = (s) => Object.entries((window.JoxePrecios ? window.JoxePrecios.sinPausas(s) : s).dayPrices || {})
   .filter(([k, v]) => DAY_NAMES[k] && Number(v) > 0)
   .map(([k, v]) => `${DAY_NAMES[k]} ${fmtCOP(v)}`);
 // Precio que rige el día de la cita: con el ajuste programado si la fecha cae

@@ -27,7 +27,7 @@ test("antes de la fecha rige el precio actual", () => {
 });
 
 test("desde la fecha rige el precio nuevo, con su martes", () => {
-  assert.equal(P.priceOn(services[0], "2026-12-01", upd).price, 18000); // martes
+  assert.equal(P.priceOn(services[0], "2027-01-05", upd).price, 18000); // martes (diciembre va sin promo)
   assert.equal(P.priceOn(services[0], "2026-12-02", upd).price, 25000);
 });
 
@@ -77,4 +77,23 @@ test("sanitize descarta servicios inexistentes y valores raros", () => {
 
 test("fecha larga", () => {
   assert.equal(P.fechaLarga("2026-12-01"), "1 de diciembre");
+});
+
+test("los martes de diciembre van sin promo y en enero vuelve", () => {
+  const s = { id: "s2", name: "Corte hombre", price: 25000, dayPrices: { mar: 18000 } };
+  assert.equal(P.priceOn(s, "2026-12-15").price, 25000); // martes
+  assert.equal(P.priceOn(s, "2026-12-15").day, null);
+  assert.equal(P.priceOn(s, "2026-12-29").price, 25000); // último martes del año
+  assert.equal(P.priceOn(s, "2027-01-05").price, 18000); // primer martes de 2027
+  assert.equal(P.priceOn(s, "2027-01-05").day, "mar");
+  assert.equal(P.priceOn(s, "2026-11-24").price, 18000); // noviembre no cambia
+});
+
+test("sinPausas quita la promo de martes solo en diciembre", () => {
+  const s = { id: "s2", price: 25000, dayPrices: { mar: 18000 } };
+  assert.deepEqual(P.sinPausas(s, "2026-12-14").dayPrices, {});
+  assert.equal(P.sinPausas(s, "2027-01-01"), s);
+  assert.equal(P.pausado("2026-12-31", "mar"), true);
+  assert.equal(P.pausado("2027-01-01", "mar"), false);
+  assert.equal(P.pausado("2026-12-15", "lun"), false);
 });

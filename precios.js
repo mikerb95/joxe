@@ -28,6 +28,14 @@
     "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
   const FIELDS = ["name", "price", "note", "dayPrices"];
 
+  // Pausas de los precios por día: entre `desde` y `hasta` (incluidos) esos
+  // días de la semana se cobran al precio normal. Los dayPrices del panel no
+  // se tocan, así que al terminar la pausa la promo vuelve sola.
+  const PAUSAS = [
+    // Temporada de fin de año: sin promo de martes en diciembre.
+    { desde: "2026-12-01", hasta: "2026-12-31", dias: ["mar"] },
+  ];
+
   // Fecha de hoy en Colombia, "YYYY-MM-DD".
   const todayCO = (now = new Date()) =>
     new Intl.DateTimeFormat("en-CA", {
@@ -41,6 +49,20 @@
     if (!DATE_RE.test(String(date || ""))) return "";
     const [, m, d] = date.split("-").map(Number);
     return `${d} de ${MESES[m - 1]}`;
+  };
+
+  // El precio de ese día de la semana está en pausa en esa fecha.
+  const pausado = (date, dia) =>
+    PAUSAS.some((p) => date >= p.desde && date <= p.hasta && p.dias.includes(dia));
+
+  // El servicio sin los precios por día que estén en pausa en esa fecha (por
+  // defecto hoy). Para las vistas que muestran "Martes $18.000" sin fecha de cita.
+  const sinPausas = (svc, date = todayCO()) => {
+    if (!svc?.dayPrices) return svc;
+    const dp = Object.fromEntries(
+      Object.entries(svc.dayPrices).filter(([dia]) => !pausado(date, dia))
+    );
+    return Object.keys(dp).length === Object.keys(svc.dayPrices).length ? svc : { ...svc, dayPrices: dp };
   };
 
   const hasServices = (upd) =>
@@ -73,7 +95,8 @@
   const priceOn = (svc, date, upd) => {
     const s = serviceOn(svc, date, upd);
     if (!s || s.quote) return null;
-    const special = date ? Number(s.dayPrices?.[dayKey(date)]) : 0;
+    const dia = date ? dayKey(date) : null;
+    const special = dia && !pausado(String(date), dia) ? Number(s.dayPrices?.[dia]) : 0;
     if (special > 0) return { price: special, day: dayKey(date), note: "", service: s };
     return { price: Number(s.price) || 0, day: null, note: s.note || "", service: s };
   };
@@ -140,6 +163,7 @@
     `Las citas del ${fechaLarga(upd?.from)} en adelante se cobran con la lista nueva. Las de antes conservan el precio actual.`;
 
   const api = {
+    PAUSAS, pausado, sinPausas,
     todayCO, dayKey, fechaLarga, isPending, serviceOn, servicesOn, priceOn,
     applyUpdate, settle, sanitize, publicUpdate, noticeText,
   };

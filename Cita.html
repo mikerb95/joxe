@@ -276,8 +276,9 @@
         $("ajuste").hidden = false;
       }
 
-      // Precios especiales de martes que el salón carga en el panel (dayPrices.mar).
-      const martes = (cat.services || []).filter(s => Number(s.dayPrices?.mar) > 0);
+      // Precios especiales de martes que el salón carga en el panel (dayPrices.mar),
+      // salvo en las fechas en que están en pausa (precios.js).
+      const martes = (cat.services || []).map(s => P ? P.sinPausas(s) : s).filter(s => Number(s.dayPrices?.mar) > 0);
       if (martes.length && horario.mar) {
         if (hoy === "mar") $("martes-titulo").innerHTML = "Hoy es martes: <em>tu corte cuesta menos.</em>";
         $("martes-lista").innerHTML = martes.map(s => `

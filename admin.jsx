@@ -464,9 +464,11 @@ const fmtServicePrice = (s) =>
 const hasFixedPrice = (s) => !s.quote && Number(s.price) > 0;
 // Precio especial según el día de la cita, ej. { mar: 16000 } → "Mar $16.000".
 const DAY_SHORT = { lun:"Lun", mar:"Mar", mie:"Mié", jue:"Jue", vie:"Vie", sab:"Sáb", dom:"Dom" };
+// Si ese día está en pausa hoy (precios.js, ej. martes de diciembre) se marca:
+// el precio sigue guardado y vuelve solo cuando termina la pausa.
 const dayPriceLabels = (s) => Object.entries(s.dayPrices || {})
   .filter(([k, v]) => DAY_SHORT[k] && Number(v) > 0)
-  .map(([k, v]) => `${DAY_SHORT[k]} ${fmtCOP(v)}`);
+  .map(([k, v]) => `${DAY_SHORT[k]} ${fmtCOP(v)}${window.JoxePrecios?.pausado(window.JoxePrecios.todayCO(), k) ? " (en pausa)" : ""}`);
 // Deja solo los días con un precio válido; vacío si no queda ninguno.
 const cleanDayPrices = (dp) => Object.fromEntries(
   Object.entries(dp || {}).map(([k, v]) => [k, Number(v)]).filter(([k, v]) => DAY_SHORT[k] && v > 0)

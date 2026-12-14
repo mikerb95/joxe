@@ -570,8 +570,12 @@ const AvisoPrecios = ({ upd }) => {
   );
 };
 
+// Sin los precios por día que están en pausa hoy (precios.js, ej. martes de diciembre).
+const vigentesHoy = (list) =>
+  window.JoxePrecios ? list.map(s => window.JoxePrecios.sinPausas(s)) : list;
+
 const Services = ({ num = "01" }) => {
-  const [services, setServices] = React.useState(FALLBACK_SERVICES);
+  const [services, setServices] = React.useState(() => vigentesHoy(FALLBACK_SERVICES));
   const [priceUpdate, setPriceUpdate] = React.useState(null);
   const [activa, setActiva] = React.useState(0);
   const lista = React.useRef(null);
@@ -581,7 +585,7 @@ const Services = ({ num = "01" }) => {
     fetch("/api/catalog")
       .then(r => r.ok ? r.json() : Promise.reject())
       .then(data => {
-        if (data.services?.length) setServices(data.services);
+        if (data.services?.length) setServices(vigentesHoy(data.services));
         if (data.priceUpdate) setPriceUpdate(data.priceUpdate);
       })
       .catch(() => {});

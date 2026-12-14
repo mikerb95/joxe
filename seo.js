@@ -39,7 +39,9 @@
       // Precio más bajo (contando el del martes) y más alto con precio
       // publicado. Los servicios "a cotizar" (precio 0) no cuentan.
       const precios = [];
-      for (const s of cat.services || []) {
+      const P = window.JoxePrecios;
+      for (const s0 of cat.services || []) {
+        const s = P ? P.sinPausas(s0) : s0;
         if (s.price > 0) precios.push(s.price);
         for (const p of Object.values(s.dayPrices || {})) if (p > 0) precios.push(p);
       }
