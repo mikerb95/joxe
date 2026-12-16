@@ -97,3 +97,32 @@ test("sinPausas quita la promo de martes solo en diciembre", () => {
   assert.equal(P.pausado("2027-01-01", "mar"), false);
   assert.equal(P.pausado("2026-12-15", "lun"), false);
 });
+
+test("tarifa de temporada: 23, 24, 30 y 31 de diciembre", () => {
+  const dama = { id: "s1", name: "Corte dama", price: 20000, dur: 60 };
+  for (const f of ["2026-12-23", "2026-12-24", "2026-12-30", "2026-12-31"]) {
+    assert.equal(P.priceOn(services[0], f, upd).price, 35000);
+    assert.equal(P.priceOn(services[1], f, upd).price, 40000);
+    assert.equal(P.priceOn(dama, f, upd).price, 30000);
+    assert.equal(P.priceOn(services[0], f, upd).temporada, true);
+  }
+  // Fuera de esas fechas, la lista normal.
+  assert.equal(P.priceOn(services[0], "2026-12-22", upd).price, 25000);
+  assert.equal(P.priceOn(dama, "2027-01-02", upd).price, 20000);
+  // Otros servicios no cambian.
+  assert.equal(P.priceOn(services[2], "2026-12-24", upd).price, 120000);
+  assert.equal(P.priceOn(services[3], "2026-12-24", upd), null);
+});
+
+test("precioCobro usa la temporada aunque la cita guardara otro precio", () => {
+  const appt = { service: "Corte hombre", date: "2026-12-24", price: 25000 };
+  assert.equal(P.precioCobro(appt, services), 35000);
+  assert.equal(P.precioCobro({ ...appt, date: "2026-12-26" }, services), 25000);
+  assert.equal(P.precioCobro({ ...appt, service: "Otro" }, services), 25000);
+});
+
+test("aviso de temporada: solo fechas por venir", () => {
+  assert.equal(P.fechasLargas(P.temporadasProximas("2026-12-16")[0].fechas), "23, 24, 30 y 31 de diciembre");
+  assert.equal(P.fechasLargas(P.temporadasProximas("2026-12-25")[0].fechas), "30 y 31 de diciembre");
+  assert.equal(P.temporadasProximas("2027-01-01").length, 0);
+});

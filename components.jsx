@@ -570,6 +570,44 @@ const AvisoPrecios = ({ upd }) => {
   );
 };
 
+// Tarifa de temporada (precios.js): fechas exactas con precio especial en
+// algunos servicios. Se muestra mientras quede alguna de esas fechas.
+const AvisoTemporada = ({ services }) => {
+  const P = window.JoxePrecios;
+  if (!P?.temporadasProximas) return null;
+  return P.temporadasProximas().map((t) => {
+    const items = Object.entries(t.precios)
+      .map(([id, precio]) => ({ s: services.find(s => s.id === id), precio }))
+      .filter(x => x.s);
+    if (!items.length) return null;
+    return (
+      <div key={t.fechas.join()} role="note" style={{
+        marginTop: 32, maxWidth: 360, padding: "18px 20px",
+        background: "var(--noir)", color: "var(--ivory)",
+        boxShadow: "0 18px 40px -24px rgba(12,12,12,0.6)",
+      }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
+          <span aria-hidden="true" style={{
+            width: 8, height: 8, borderRadius: "50%", background: "var(--bronze)", flexShrink: 0,
+          }} />
+          <Mono style={{ color: "var(--bronze)", fontSize: 10 }}>Tarifa de temporada</Mono>
+        </div>
+        <p style={{ fontFamily: "var(--sans)", fontSize: 14, lineHeight: 1.6, margin: "0 0 10px", opacity: 0.85 }}>
+          El {P.fechasLargas(t.fechas)} estos servicios tienen precio especial:
+        </p>
+        <ul style={{ listStyle: "none", padding: 0, margin: 0, fontFamily: "var(--sans)", fontSize: 14 }}>
+          {items.map(({ s, precio }) => (
+            <li key={s.id} style={{ display: "flex", justifyContent: "space-between", gap: 16, padding: "4px 0" }}>
+              <span style={{ opacity: 0.85 }}>{s.name}</span>
+              <span style={{ color: "var(--bronze)", whiteSpace: "nowrap" }}>{formatPrice(precio)}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  });
+};
+
 // Sin los precios por día que están en pausa hoy (precios.js, ej. martes de diciembre).
 const vigentesHoy = (list) =>
   window.JoxePrecios ? list.map(s => window.JoxePrecios.sinPausas(s)) : list;
@@ -656,6 +694,7 @@ const Services = ({ num = "01" }) => {
             Te confirmamos el valor exacto en la consulta.
           </p>
           <AvisoPrecios upd={priceUpdate} />
+          <AvisoTemporada services={services} />
           {window.FichaServicio && (
             <FichaServicio servicios={services} activa={activa} hoy={hoy}
               precio={formatServicePrice} dias={dayPriceLabels} />

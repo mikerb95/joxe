@@ -532,6 +532,7 @@ const priceForDate = (s, date, upd) => {
     : { price: Number(s.price) || 0, day: null, note: s.note || "", service: s };
 };
 const fmtQuote = (q) => !q ? "Según valoración"
+  : q.temporada ? `${fmtCOP(q.price)} · tarifa de temporada`
   : q.day ? `${fmtCOP(q.price)} · precio de ${DAY_NAMES[q.day].toLowerCase()}`
   : fmtServicePrice(q.service);
 // "Desde el 1 de diciembre: $25.000 · Martes $18.000" para un servicio que
@@ -565,6 +566,35 @@ const PriceUpdateNotice = ({ upd, style }) => {
       </div>
     </div>
   );
+};
+
+// Tarifa de temporada (precios.js) mientras quede alguna de sus fechas.
+const SeasonNotice = ({ services, style }) => {
+  const P = window.JoxePrecios;
+  if (!P?.temporadasProximas) return null;
+  return P.temporadasProximas().map((t) => {
+    const items = Object.entries(t.precios)
+      .map(([id, precio]) => ({ s: (services || []).find(s => s.id === id), precio }))
+      .filter(x => x.s);
+    if (!items.length) return null;
+    return (
+      <div key={t.fechas.join()} role="note" style={{
+        display: "flex", gap: 12, alignItems: "flex-start",
+        padding: "14px 18px", background: "rgba(194,158,102,0.1)",
+        border: "1px solid rgba(194,158,102,0.35)", ...style,
+      }}>
+        <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: "#C29E66", marginTop: 6, flexShrink: 0 }} />
+        <div>
+          <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase", color: "#9A7A45", marginBottom: 4 }}>
+            Tarifa de temporada · {P.fechasLargas(t.fechas)}
+          </div>
+          <div style={{ fontFamily: "'Outfit', sans-serif", fontSize: 13, lineHeight: 1.55, color: "inherit" }}>
+            {items.map(({ s, precio }) => `${s.name}: ${fmtCOP(precio)}`).join(" · ")}
+          </div>
+        </div>
+      </div>
+    );
+  });
 };
 
 // Convierte "HH:MM" (24h, formato interno) a "h:MM AM/PM" para mostrar en la UI.
@@ -1131,6 +1161,7 @@ const BookingPortal = () => {
               margin: "20px 0 40px", letterSpacing: "-0.01em", lineHeight: 1.05,
             }}>¿Qué necesitas hoy?</h1>
             <PriceUpdateNotice upd={catalog.priceUpdate} style={{ marginTop: -20, marginBottom: 24 }} />
+            <SeasonNotice services={services} style={{ marginTop: -12, marginBottom: 24 }} />
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               {services.map(s => {
                 const sel = form.serviceId === s.id;
@@ -3858,7 +3889,7 @@ const CheckInAdminView = ({ store, setStore, employee, headerRight }) => {
                   {/* Acciones */}
                   <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-end" }}>
                     {isActive && (
-                      <button onClick={() => { setCheckoutId(appt.id); setPrice(appt.price ? String(appt.price) : ''); setNote(''); setDone(false); }}
+                      <button onClick={() => { setCheckoutId(appt.id); const pc = window.JoxePrecios ? window.JoxePrecios.precioCobro(appt, catalog.services) : appt.price; setPrice(pc ? String(pc) : ''); setNote(''); setDone(false); }}
                         style={{ background: "rgba(102,196,153,0.1)", border: "1px solid rgba(102,196,153,0.35)",
                           color: "#66C499", padding: "8px 16px", cursor: "pointer",
                           fontFamily: "'Outfit', sans-serif", fontSize: 11,

@@ -36,6 +36,17 @@
     { desde: "2026-12-01", hasta: "2026-12-31", dias: ["mar"] },
   ];
 
+  // Tarifas de temporada: en esas fechas exactas, esos servicios (por id) se
+  // cobran a ese precio, encima de la lista normal, el ajuste programado y los
+  // precios por día. También se aplica a las citas que ya estaban agendadas.
+  const TEMPORADAS = [
+    // Fin de año 2026.
+    {
+      fechas: ["2026-12-23", "2026-12-24", "2026-12-30", "2026-12-31"],
+      precios: { s2: 35000, s9: 40000, s1: 30000 },
+    },
+  ];
+
   // Fecha de hoy en Colombia, "YYYY-MM-DD".
   const todayCO = (now = new Date()) =>
     new Intl.DateTimeFormat("en-CA", {
@@ -63,6 +74,41 @@
       Object.entries(svc.dayPrices).filter(([dia]) => !pausado(date, dia))
     );
     return Object.keys(dp).length === Object.keys(svc.dayPrices).length ? svc : { ...svc, dayPrices: dp };
+  };
+
+  const temporadaEn = (date) => TEMPORADAS.find((t) => t.fechas.includes(String(date || "")));
+
+  // Precio de temporada de un servicio en esa fecha, o null si no aplica.
+  const precioTemporada = (svc, date) => {
+    const t = svc && !svc.quote ? temporadaEn(date) : null;
+    const p = t ? Number(t.precios[svc.id]) : 0;
+    return p > 0 ? p : null;
+  };
+
+  // Temporadas que todavía tienen fechas por venir (incluida hoy), con solo
+  // esas fechas. Para los avisos públicos.
+  const temporadasProximas = (today = todayCO()) =>
+    TEMPORADAS
+      .map((t) => ({ ...t, fechas: t.fechas.filter((f) => f >= today).sort() }))
+      .filter((t) => t.fechas.length);
+
+  // ["2026-12-23", "2026-12-24", "2026-12-30"] → "23, 24 y 30 de diciembre"
+  const fechasLargas = (fechas) => {
+    const porMes = [];
+    for (const f of fechas) {
+      const [, m, d] = f.split("-").map(Number);
+      const ult = porMes[porMes.length - 1];
+      if (ult && ult.m === m) ult.dias.push(d); else porMes.push({ m, dias: [d] });
+    }
+    const lista = (xs) => xs.length > 1 ? `${xs.slice(0, -1).join(", ")} y ${xs[xs.length - 1]}` : String(xs[0] ?? "");
+    return lista(porMes.map(({ m, dias }) => `${lista(dias)} de ${MESES[m - 1]}`));
+  };
+
+  // Precio que se propone al cobrar una cita ya agendada: el de temporada si
+  // la fecha cae en una, si no el que quedó guardado al reservar.
+  const precioCobro = (appt, services) => {
+    const svc = (services || []).find((s) => s.name === appt?.service);
+    return precioTemporada(svc, appt?.date) ?? appt?.price ?? null;
   };
 
   const hasServices = (upd) =>
@@ -95,6 +141,8 @@
   const priceOn = (svc, date, upd) => {
     const s = serviceOn(svc, date, upd);
     if (!s || s.quote) return null;
+    const temporada = date ? precioTemporada(s, date) : null;
+    if (temporada) return { price: temporada, day: null, note: "", service: s, temporada: true };
     const dia = date ? dayKey(date) : null;
     const special = dia && !pausado(String(date), dia) ? Number(s.dayPrices?.[dia]) : 0;
     if (special > 0) return { price: special, day: dayKey(date), note: "", service: s };
@@ -164,6 +212,7 @@
 
   const api = {
     PAUSAS, pausado, sinPausas,
+    TEMPORADAS, temporadaEn, precioTemporada, temporadasProximas, fechasLargas, precioCobro,
     todayCO, dayKey, fechaLarga, isPending, serviceOn, servicesOn, priceOn,
     applyUpdate, settle, sanitize, publicUpdate, noticeText,
   };

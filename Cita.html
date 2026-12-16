@@ -182,6 +182,12 @@
     <ul class="lista" id="ajuste-lista"></ul>
   </section>
 
+  <section id="temporada" hidden>
+    <div class="cab mono">Tarifa de temporada</div>
+    <h2 id="temporada-titulo"></h2>
+    <ul class="lista" id="temporada-lista"></ul>
+  </section>
+
   <section id="martes" hidden>
     <div class="cab mono">Precio de martes</div>
     <h2 id="martes-titulo">Los martes, <em>tu corte cuesta menos.</em></h2>
@@ -274,6 +280,19 @@
         $("ajuste-texto").textContent = P.noticeText(upd);
         $("ajuste-lista").innerHTML = cambian.join("");
         $("ajuste").hidden = false;
+      }
+
+      // Tarifa de temporada: fechas exactas con precio especial (precios.js).
+      const temp = P?.temporadasProximas ? P.temporadasProximas()[0] : null;
+      const tempItems = temp ? (cat.services || []).filter(s => temp.precios[s.id] > 0) : [];
+      if (tempItems.length) {
+        $("temporada-titulo").innerHTML = `El <em>${esc(P.fechasLargas(temp.fechas))}</em>`;
+        $("temporada-lista").innerHTML = tempItems.map(s => `
+          <li>
+            <span class="nombre">${esc(s.name)}</span>
+            <span class="valor"><span class="nuevo">${precio(temp.precios[s.id])}</span></span>
+          </li>`).join("");
+        $("temporada").hidden = false;
       }
 
       // Precios especiales de martes que el salón carga en el panel (dayPrices.mar),

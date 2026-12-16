@@ -1556,7 +1556,10 @@ const AppointmentsView = () => {
     if (alreadyPaid && !confirm("Ya hay un pago registrado para esta cita. ¿Registrar otro igualmente?")) return;
     setPayForm({
       apptId:appt.id, date:appt.date||todayStr(),
-      amount:appt.price?String(appt.price):"", service:appt.service||"", client:appt.name||"",
+      // Tarifa de temporada (precios.js) aunque la cita se agendara antes.
+      ...(()=>{ const p = window.JoxePrecios ? window.JoxePrecios.precioCobro(appt, admin.services) : appt.price;
+        return { amount: p ? String(p) : "" }; })(),
+      service:appt.service||"", client:appt.name||"",
       phone:appt.phone||"", cedula:appt.cedula||"", method:"Efectivo", note:"", addLoyalty:true,
     });
   };
